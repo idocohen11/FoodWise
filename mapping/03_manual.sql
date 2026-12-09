@@ -47,6 +47,31 @@ INSERT INTO map_manual (ingredient_name, description) VALUES
 ('Wheat flour',     'Wheat flour, white, all-purpose, enriched, bleached'),
 ('White bread',     'Bread, white, commercially prepared (includes soft bread crumbs)');
 
+-- Доля веса ингредиента, которая действительно съедается (по умолчанию 1).
+-- Допущения: при жарке впитывается около четверти масла; кости — около 30% веса мяса на кости
+-- (крылья — около 45%, грудка на кости — около 20%).
+DROP TABLE IF EXISTS map_weight_factors;
+CREATE TABLE map_weight_factors (
+    ingredient_name VARCHAR(150) PRIMARY KEY,
+    weight_factor   DECIMAL(4,3) NOT NULL,
+    reason          VARCHAR(100) NOT NULL
+);
+
+INSERT INTO map_weight_factors (ingredient_name, weight_factor, reason) VALUES
+('Oil for frying',              0.250, 'frying: about a quarter of the oil is absorbed'),
+('Butter for frying',           0.250, 'frying: about a quarter of the fat is absorbed'),
+('Ghee for frying',             0.250, 'frying: about a quarter of the fat is absorbed'),
+('Whole chicken',               0.700, 'bones about 30% of the weight'),
+('Chicken, jointed',            0.700, 'bones about 30% of the weight'),
+('Chicken, in pieces',          0.700, 'bones about 30% of the weight'),
+('Chicken on the bone',         0.700, 'bones about 30% of the weight'),
+('Chicken drumsticks',          0.700, 'bones about 30% of the weight'),
+('Chicken breasts on the bone', 0.800, 'bones about 20% of the weight'),
+('Chicken wings',               0.550, 'bones about 45% of the weight'),
+('Lamb on the bone',            0.700, 'bones about 30% of the weight'),
+('Mutton on the bone',          0.700, 'bones about 30% of the weight'),
+('Beef on the bone',            0.700, 'bones about 30% of the weight');
+
 -- Проверка опечаток: эти описания не нашлись в USDA. Должно быть пусто.
 SELECT m.ingredient_name, m.description AS not_found
 FROM map_manual m
@@ -98,3 +123,8 @@ SELECT match_method, COUNT(*) AS ingredients
 FROM map_final
 GROUP BY match_method
 ORDER BY ingredients DESC;
+
+-- Проверка: коэффициенты для ингредиентов, которых нет в итоговом списке. Должно быть пусто.
+SELECT w.ingredient_name AS factor_without_mapping
+FROM map_weight_factors w
+WHERE NOT EXISTS (SELECT 1 FROM map_final m WHERE m.ingredient_name = w.ingredient_name);

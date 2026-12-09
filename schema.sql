@@ -338,12 +338,18 @@ CREATE TABLE ingredient_food_map (
     is_primary BOOLEAN NOT NULL DEFAULT FALSE,
     match_method VARCHAR(50) NULL,
     confidence DECIMAL(4,3) NULL,
+    -- share of the ingredient weight that is eaten as this food
+    -- (frying oil is mostly left in the pan, meat on the bone includes bones)
+    weight_factor DECIMAL(4,3) NOT NULL DEFAULT 1.000,
 
     CONSTRAINT pk_ingredient_food_map
         PRIMARY KEY (ingredient_id, fdc_id),
 
     CONSTRAINT chk_ingredient_food_map_confidence
         CHECK (confidence IS NULL OR (confidence >= 0 AND confidence <= 1)),
+
+    CONSTRAINT chk_ingredient_food_map_weight_factor
+        CHECK (weight_factor > 0 AND weight_factor <= 1),
 
     CONSTRAINT fk_ingredient_food_map_ingredient
         FOREIGN KEY (ingredient_id)

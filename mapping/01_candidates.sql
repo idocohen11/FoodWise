@@ -103,6 +103,17 @@ INSERT INTO map_synonyms (name, usda_name) VALUES
 ('minced pork',         'Pork, ground, 84% lean / 16% fat, raw'),
 ('chicken thigh',       'Chicken, broilers or fryers, thigh, meat and skin, raw'),
 ('egg whites',          'Egg, white, raw, fresh'),
+-- meat on the bone: the weight includes bones, see map_weight_factors in 03_manual.sql
+('lamb on the bone',    'Lamb, ground, raw'),
+('mutton on the bone',  'Lamb, ground, raw'),
+('beef on the bone',    'Beef, chuck, arm pot roast, separable lean and fat, trimmed to 1/8" fat, choice, raw'),
+('chicken, jointed',    'Chicken, broilers or fryers, meat and skin, raw'),
+('chicken, in pieces',  'Chicken, broilers or fryers, meat and skin, raw'),
+('chicken on the bone', 'Chicken, broilers or fryers, meat and skin, raw'),
+('chicken breasts on the bone', 'Chicken, broilers or fryers, breast, meat and skin, raw'),
+('chicken drumsticks',  'Chicken, broilers or fryers, drumstick, meat and skin, raw'),
+('chicken wings',       'Chicken, broilers or fryers, wing, meat and skin, raw'),
+('boneless chicken thigh', 'Chicken, broilers or fryers, thigh, meat and skin, raw'),
 ('waxy potatoes',       'Potatoes, flesh and skin, raw');
 
 -- =========================================================
