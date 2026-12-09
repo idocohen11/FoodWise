@@ -22,9 +22,30 @@ INSERT INTO map_manual (ingredient_name, description) VALUES
 ('Soy sauce',       'Soy sauce made from soy and wheat (shoyu)'),
 ('Spaghetti',       'Pasta, dry, enriched'),
 ('Sugar',           'Sugars, granulated'),
-('Tomato',          'Tomatoes, red, ripe, raw, year round average'),
 ('Tomatoes',        'Tomatoes, red, ripe, raw, year round average'),
-('Yellow potatoes', 'Potatoes, flesh and skin, raw');
+('Yellow potatoes', 'Potatoes, flesh and skin, raw'),
+-- added 09.12 after ingredients are identified by name
+('Bacon',           'Pork, cured, bacon, unprepared'),
+('Beef',            'Beef, ground, 80% lean meat / 20% fat, raw'),
+('Black pepper',    'Spices, pepper, black'),
+('Bread',           'Bread, white, commercially prepared (includes soft bread crumbs)'),
+('Chicken',         'Chicken, broilers or fryers, meat and skin, raw'),
+('Chicken breast',  'Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw'),
+('Cream',           'Cream, fluid, heavy whipping'),
+('Egg yolks',       'Egg, yolk, raw, fresh'),
+('Flour',           'Wheat flour, white, all-purpose, enriched, bleached'),
+('Guanciale',       'Pork, cured, bacon, unprepared'),
+('Mutton',          'Lamb, ground, raw'),
+('Oil',             'Oil, soybean, salad or cooking'),
+('Pecorino romano', 'Cheese, romano'),
+('Pita bread',      'Bread, pita, white, enriched'),
+('Plain flour',     'Wheat flour, white, all-purpose, enriched, bleached'),
+('Pork',            'Pork, fresh, shoulder, whole, separable lean and fat, raw'),
+('Pork loin',       'Pork, fresh, loin, whole, separable lean and fat, raw'),
+('Split peas',      'Peas, green, split, mature seeds, raw'),
+('Vegetable oil',   'Oil, soybean, salad or cooking'),
+('Wheat flour',     'Wheat flour, white, all-purpose, enriched, bleached'),
+('White bread',     'Bread, white, commercially prepared (includes soft bread crumbs)');
 
 -- Проверка опечаток: эти описания не нашлись в USDA. Должно быть пусто.
 SELECT m.ingredient_name, m.description AS not_found
@@ -32,18 +53,48 @@ FROM map_manual m
 LEFT JOIN food_items f ON f.description = m.description
 WHERE f.fdc_id IS NULL;
 
--- Итог: ручной выбор имеет приоритет, остальные берём из map_choice.
+-- Итог собираем по приоритету; каждый шаг добавляет только ингредиенты, которых ещё нет.
 DROP TABLE IF EXISTS map_final;
-CREATE TABLE map_final AS
-SELECT m.ingredient_name, f.fdc_id, f.description, 'manual' AS match_method
+CREATE TABLE map_final (
+    ingredient_name VARCHAR(150) NOT NULL PRIMARY KEY,
+    fdc_id          BIGINT       NOT NULL,
+    description     VARCHAR(500) NOT NULL,
+    match_method    VARCHAR(30)  NOT NULL
+);
+
+-- 1) ручной выбор
+INSERT INTO map_final
+SELECT m.ingredient_name, f.fdc_id, f.description, 'manual'
 FROM map_manual m
-JOIN food_items f ON f.description = m.description
-UNION ALL
-SELECT c.ingredient_name, c.fdc_id, c.description, c.match_method
+JOIN food_items f ON f.description = m.description;
+
+-- 2) автоматический выбор по исходному названию или синониму
+INSERT INTO map_final
+SELECT c.ingredient_name, c.fdc_id, c.description,
+       CASE c.name_source WHEN 'synonym' THEN 'synonym' ELSE c.match_method END
 FROM map_choice c
-WHERE NOT EXISTS (SELECT 1 FROM map_manual m
-                  WHERE m.ingredient_name = c.ingredient_name);
+WHERE c.name_source IN ('synonym', 'original')
+  AND NOT EXISTS (SELECT 1 FROM map_final m WHERE m.ingredient_name = c.ingredient_name);
+
+-- 3) наследование: очищенное название совпадает с уже связанным ингредиентом
+--    ("Warm water" -> как "Water", "Minced beef" -> как "Beef",
+--     "Egg for glazing" -> как "Eggs": очищенное название в единственном числе)
+INSERT IGNORE INTO map_final
+SELECT v.ingredient_name, p.fdc_id, p.description, 'inherited'
+FROM map_variants v
+JOIN (SELECT * FROM map_final) p
+  ON p.ingredient_name IN (v.variant, CONCAT(v.variant, 's'), CONCAT(v.variant, 'es'))
+WHERE v.name_source = 'cleaned'
+  AND NOT EXISTS (SELECT 1 FROM map_final m WHERE m.ingredient_name = v.ingredient_name);
+
+-- 4) автоматический выбор по очищенному названию
+INSERT INTO map_final
+SELECT c.ingredient_name, c.fdc_id, c.description, CONCAT('cleaned_', c.match_method)
+FROM map_choice c
+WHERE c.name_source = 'cleaned'
+  AND NOT EXISTS (SELECT 1 FROM map_final m WHERE m.ingredient_name = c.ingredient_name);
 
 SELECT match_method, COUNT(*) AS ingredients
 FROM map_final
-GROUP BY match_method;
+GROUP BY match_method
+ORDER BY ingredients DESC;

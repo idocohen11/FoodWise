@@ -99,17 +99,18 @@ CREATE INDEX idx_recipes_category
 CREATE INDEX idx_recipes_name
     ON recipes(name);
 
+-- An ingredient is identified by its name: in UniTools the line "id" is shared
+-- by different foods (e.g. "pepper" = Bell peppers and Black pepper), while the
+-- English name is given per recipe line. source_ingredient_id keeps the UniTools
+-- id of the first occurrence for reference only, so it is not unique.
 CREATE TABLE ingredients (
     ingredient_id BIGINT NOT NULL AUTO_INCREMENT,
     source_ingredient_id VARCHAR(100) NULL,
     name VARCHAR(150) NOT NULL,
 
     CONSTRAINT pk_ingredients PRIMARY KEY (ingredient_id),
-    CONSTRAINT uq_ingredients_source_id UNIQUE (source_ingredient_id)
+    CONSTRAINT uq_ingredients_name UNIQUE (name)
 ) ENGINE=InnoDB;
-
-CREATE INDEX idx_ingredients_name
-    ON ingredients(name);
 
 CREATE TABLE recipe_ingredients (
     recipe_ingredient_id BIGINT NOT NULL AUTO_INCREMENT,

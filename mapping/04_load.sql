@@ -9,11 +9,14 @@ SELECT i.ingredient_id,
        m.fdc_id,
        TRUE,
        m.match_method,
-       CASE m.match_method
-           WHEN 'manual'   THEN 1.000
-           WHEN 'prefix'   THEN 0.800
-           WHEN 'plural'   THEN 0.800
-           WHEN 'reversed' THEN 0.700
+       CASE
+           WHEN m.match_method = 'manual'    THEN 1.000
+           WHEN m.match_method = 'synonym'   THEN 0.950
+           WHEN m.match_method = 'exact'     THEN 0.900
+           WHEN m.match_method = 'inherited' THEN 0.850
+           WHEN m.match_method IN ('prefix', 'plural') THEN 0.800
+           WHEN m.match_method IN ('reversed', 'spices') THEN 0.700
+           ELSE 0.600   -- cleaned_*
        END
 FROM map_final m
 JOIN ingredients i ON i.name = m.ingredient_name;

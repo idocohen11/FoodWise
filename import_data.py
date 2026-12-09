@@ -27,6 +27,7 @@ import re
 import sys
 import urllib.request
 import zipfile
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -203,26 +204,34 @@ def verify_schema(conn) -> None:
     log(f"Schema verified: {len(required)} required tables found.")
 
 
-def reset_imported_data(conn) -> None:
-    """Clear imported dataset data while preserving the demo/user domain."""
-    log("Resetting imported recipe/USDA data ...")
+RECIPE_TABLES = [
+    "ingredient_food_map",
+    "recipe_steps",
+    "recipe_ingredients",
+    "favorites",
+    "pantry",
+    "recipes",
+    "ingredients",
+    "recipe_categories",
+    "countries",
+]
+USDA_TABLES = [
+    "food_nutrients",
+    "food_items",
+    "nutrients",
+    "food_categories",
+]
+
+
+def reset_imported_data(conn, recipes_only: bool = False) -> None:
+    """Clear imported dataset data while preserving the demo/user domain.
+
+    With recipes_only, USDA tables are kept (no need to reload ~650k rows).
+    """
+    log("Resetting imported recipe data ..." if recipes_only else "Resetting imported recipe/USDA data ...")
     cur = conn.cursor()
     cur.execute("SET FOREIGN_KEY_CHECKS = 0")
-    for table in [
-        "ingredient_food_map",
-        "recipe_steps",
-        "recipe_ingredients",
-        "favorites",
-        "pantry",
-        "recipes",
-        "ingredients",
-        "recipe_categories",
-        "countries",
-        "food_nutrients",
-        "food_items",
-        "nutrients",
-        "food_categories",
-    ]:
+    for table in RECIPE_TABLES + ([] if recipes_only else USDA_TABLES):
         cur.execute(f"TRUNCATE TABLE `{table}`")
     cur.execute("SET FOREIGN_KEY_CHECKS = 1")
     conn.commit()
@@ -394,15 +403,55 @@ def get_or_create_category(conn, cache: dict[str, int], name: str) -> int:
     return int(category_id)
 
 
+def ingredient_key(name: str) -> str:
+    """Normalised ingredient name used to find the same ingredient across recipes."""
+    return normalize_spaces(name).lower()
+
+
+def build_ingredient_names(recipes: list) -> dict[str, str]:
+    """Map every ingredient key to one canonical display name.
+
+    UniTools gives each recipe line its own English name, while the line "id"
+    is shared by different foods (e.g. "pepper" covers Bell peppers and Black
+    pepper). So ingredients are identified by name, not by id.
+    Singular/plural pairs (Onion / Onions) are merged into the more frequent form.
+    """
+    spellings: dict[str, Counter] = defaultdict(Counter)
+    for recipe in recipes:
+        for item in recipe.get("ingredients") or []:
+            name = english_text(item.get("name"))
+            if name:
+                spellings[ingredient_key(name)][normalize_spaces(name)] += 1
+
+    counts = {key: sum(c.values()) for key, c in spellings.items()}
+
+    # Plural -> singular pairs that both occur in the data.
+    target = {key: key for key in counts}
+    for key in counts:
+        for suffix in ("es", "s"):
+            singular = key[: -len(suffix)]
+            if key.endswith(suffix) and singular in counts:
+                keep = key if counts[key] > counts[singular] else singular
+                drop = singular if keep == key else key
+                target[drop] = keep
+                break
+
+    names: dict[str, str] = {}
+    for key, canon in target.items():
+        names[key] = spellings[canon].most_common(1)[0][0]
+    return names
+
+
 def get_or_create_ingredient(
     conn,
     cache: dict[str, int],
     source_id: str,
     name: str,
 ) -> int:
-    source_id = source_id.strip()
-    if source_id in cache:
-        return cache[source_id]
+    """Find or create an ingredient by its (canonical) name."""
+    key = ingredient_key(name)
+    if key in cache:
+        return cache[key]
 
     cur = conn.cursor()
     cur.execute(
@@ -410,21 +459,17 @@ def get_or_create_ingredient(
         INSERT INTO ingredients (source_ingredient_id, name)
         VALUES (%s, %s)
         ON DUPLICATE KEY UPDATE
-            ingredient_id = LAST_INSERT_ID(ingredient_id),
-            name = VALUES(name)
+            ingredient_id = LAST_INSERT_ID(ingredient_id)
         """,
-        (source_id, name),
+        (source_id.strip(), name),
     )
     ingredient_id = cur.lastrowid
     if not ingredient_id:
-        cur.execute(
-            "SELECT ingredient_id FROM ingredients WHERE source_ingredient_id = %s",
-            (source_id,),
-        )
+        cur.execute("SELECT ingredient_id FROM ingredients WHERE name = %s", (name,))
         ingredient_id = cur.fetchone()[0]
     conn.commit()
     cur.close()
-    cache[source_id] = int(ingredient_id)
+    cache[key] = int(ingredient_id)
     return int(ingredient_id)
 
 
@@ -441,6 +486,8 @@ def import_unitools(conn, json_path: Path) -> None:
 
     category_cache: dict[str, int] = {}
     ingredient_cache: dict[str, int] = {}
+    ingredient_names = build_ingredient_names(recipes)
+    log(f"Distinct ingredients (by name): {len(set(ingredient_names.values())):,}")
 
     cur = conn.cursor()
 
@@ -449,9 +496,9 @@ def import_unitools(conn, json_path: Path) -> None:
     for category_id, name in cur.fetchall():
         category_cache[str(name).lower()] = int(category_id)
 
-    cur.execute("SELECT ingredient_id, source_ingredient_id FROM ingredients WHERE source_ingredient_id IS NOT NULL")
-    for ingredient_id, source_id in cur.fetchall():
-        ingredient_cache[str(source_id)] = int(ingredient_id)
+    cur.execute("SELECT ingredient_id, name FROM ingredients")
+    for ingredient_id, name in cur.fetchall():
+        ingredient_cache[ingredient_key(str(name))] = int(ingredient_id)
 
     cur.close()
 
@@ -544,6 +591,7 @@ def import_unitools(conn, json_path: Path) -> None:
         for line_no, item in enumerate(recipe.get("ingredients") or [], start=1):
             source_id = str(item.get("id") or f"{slug}-ingredient-{line_no}").strip()
             item_name = english_text(item.get("name")) or source_id
+            item_name = ingredient_names.get(ingredient_key(item_name), normalize_spaces(item_name))
             ingredient_id = get_or_create_ingredient(
                 conn, ingredient_cache, source_id, item_name
             )
@@ -710,7 +758,7 @@ def main() -> int:
             verify_schema(conn)
 
             if args.reset_data:
-                reset_imported_data(conn)
+                reset_imported_data(conn, recipes_only=args.recipes_only)
 
             if not args.recipes_only:
                 import_usda(conn, usda_extract_dir)
