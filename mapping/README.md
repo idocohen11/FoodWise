@@ -14,7 +14,8 @@ Run in order:
 3. `03_manual.sql` – manual choices, then the final list by priority:
    manual → synonym/original → `inherited` (cleaned name equals a mapped ingredient:
    "Minced beef" → as "Beef") → cleaned; result in `map_final`
-4. `04_load.sql` – loads `ingredient_food_map` in one transaction
+4. `04_load.sql` – loads `ingredient_food_map` in one transaction, then drops the
+   intermediate `map_*` tables (run 01–04 together)
    (`confidence` from 1.0 for manual to 0.6 for cleaned names; `weight_factor` from
    `map_weight_factors`: share of the weight that is eaten, e.g. frying oil 0.25, meat on the bone 0.7)
 

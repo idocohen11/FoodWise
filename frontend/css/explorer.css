@@ -25,12 +25,14 @@ main { padding-top: var(--page-top-gap); overflow-anchor: none; scroll-margin-to
 details > summary { cursor: pointer; font-size: .85rem; color: var(--green); font-weight: 600; padding: 10px 0; }
 .explorer-inputs { display: grid; gap: 14px; margin: 18px 0; }
 .explorer-inputs label { font-size: .76rem; }
-.erd-scroll { width: 100%; overflow: auto; max-height: 580px; border: 1px solid var(--line); border-radius: 12px; background: #f8faf5; }
+.erd-scroll { width: 100%; overflow: auto; max-height: 760px; border: 1px solid var(--line); border-radius: 12px; background: #f8faf5; }
 .erd-svg { display: block; width: 100%; min-width: 690px; }
 .erd-table { cursor: pointer; }
 .erd-table rect { fill: #f5f7ef; stroke: #cdd8c5; stroke-width: 1.5; }
 .erd-table line { stroke: #d6e0cb; stroke-width: 1; }
 .erd-table .erd-title { font: 600 15px "Segoe UI", sans-serif; fill: #354d33; }
+.erd-table.view rect { stroke-dasharray: 7 5; }
+.erd-table .erd-kind { font-size: 10px; font-weight: 600; fill: #7a8574; letter-spacing: .06em; }
 .erd-key { font: 10px Consolas, monospace; fill: #667d52; }
 .erd-field { font: 12px Consolas, monospace; fill: #52664a; }
 .erd-table.unrelated { opacity: .36; }

@@ -1,8 +1,8 @@
 """Presentation metadata from schema.sql. It cannot supply executable SQL."""
 
 
-def table(name, pk, fk=(), fields=()):
-    return {"name": name, "primary_key": list(pk), "foreign_keys": list(fk),
+def table(name, pk, fk=(), fields=(), kind="table"):
+    return {"name": name, "kind": kind, "primary_key": list(pk), "foreign_keys": list(fk),
             "fields": list(dict.fromkeys([*pk, *fk, *fields]))}
 
 
@@ -16,11 +16,15 @@ TABLES = [
     table("recipe_ingredients", ["recipe_ingredient_id"], ["recipe_id", "ingredient_id"], ["quantity"]),
     table("ingredients", ["ingredient_id"], fields=["source_ingredient_id", "name"]),
     table("pantry", ["user_id", "ingredient_id"], ["user_id", "ingredient_id"], ["quantity"]),
-    table("ingredient_food_map", ["ingredient_id", "fdc_id"], ["ingredient_id", "fdc_id"], ["is_primary"]),
+    table("ingredient_food_map", ["ingredient_id", "fdc_id"], ["ingredient_id", "fdc_id"], ["weight_factor"]),
     table("food_categories", ["food_category_id"], fields=["name"]),
     table("food_items", ["fdc_id"], ["food_category_id"], ["description"]),
     table("food_nutrients", ["food_nutrient_id"], ["fdc_id", "nutrient_id"], ["amount"]),
     table("nutrients", ["nutrient_id"], fields=["name", "unit_name"]),
+    table("units", ["unit_code"], fields=["unit_kind", "default_grams"]),
+    table("food_portions", ["portion_id"], ["fdc_id", "unit_code"], ["gram_weight"]),
+    # A view: a stored SELECT with no keys of its own (grams of each linked recipe line).
+    table("recipe_line_grams", [], fields=["recipe_id", "recipe_ingredient_id", "fdc_id", "grams"], kind="view"),
 ]
 
 
@@ -43,12 +47,17 @@ RELATIONSHIPS = [
     edge("nutrient_kind", "food_nutrients.nutrient_id", "nutrients.nutrient_id"),
     edge("map_ingredient", "ingredient_food_map.ingredient_id", "ingredients.ingredient_id"),
     edge("map_food", "ingredient_food_map.fdc_id", "food_items.fdc_id"),
+    edge("portion_food", "food_portions.fdc_id", "food_items.fdc_id"),
+    edge("portion_unit", "food_portions.unit_code", "units.unit_code"),
 ]
 
 # Actual equijoins that are NOT direct FK constraints, distinguished in the UI.
 QUERY_JOINS = [
     edge("line_pantry", "recipe_ingredients.ingredient_id", "pantry.ingredient_id", "query_join"),
     edge("ingredient_pantry", "ingredients.ingredient_id", "pantry.ingredient_id", "query_join"),
+    edge("line_unit", "recipe_ingredients.unit", "units.unit_code", "query_join"),
+    edge("line_grams_recipe", "recipe_line_grams.recipe_id", "recipes.recipe_id", "query_join"),
+    edge("line_grams_nutrients", "food_nutrients.fdc_id", "recipe_line_grams.fdc_id", "query_join"),
 ]
 
 
@@ -160,6 +169,22 @@ DEFINITIONS = {
             step("Join nutrient measurements", "Follow food_nutrients to nutrient names and units. Skip unrelated nutrient names: they contribute NULL to every displayed macro and cannot satisfy the final protein filter.", ["food_items", "food_nutrients", "nutrients"], ["nutrient_food", "nutrient_kind"], ["JOIN food_nutrients", "JOIN nutrients", "WHERE n.name"]),
             step("Pivot with conditional aggregation", "MAX(CASE WHEN...) extracts each macro. Energy uses the KCAL unit; group one row per food in the CTE.", ["food_items", "food_nutrients", "nutrients"], clauses=["WITH food_macros", "MAX(CASE", "THEN fn.amount", "GROUP BY"]),
             step("Filter and compare", "Filter the aggregated protein column, then rank protein descending and calories ascending. These are USDA food values, not recipe-serving nutrition.", ["food_items", "food_nutrients"], clauses=["WHERE protein_g", "ORDER BY protein_g", "LIMIT"]),
+        ],
+    },
+    "recipe_nutrition": {
+        "name": "Recipe Nutrition from USDA",
+        "description": "Rank recipes by protein per serving, calculated from USDA values of their ingredients.",
+        "source": "backend/sql/queries.py · RECIPE_PROTEIN_RANKING (view recipe_line_grams)",
+        "concepts": ["VIEW", "JOIN", "Conditional aggregation", "COUNT(DISTINCT CASE)", "Correlated subquery", "HAVING", "NULLIF"],
+        "tables": ["recipes", "recipe_line_grams", "food_nutrients", "recipe_ingredients", "units"],
+        "relationships": ["line_grams_recipe", "line_grams_nutrients", "line_recipe", "line_unit"],
+        "parameters": {},
+        "steps": [
+            step("Read grams from the view", "recipe_line_grams already turns each linked recipe line into grams: quantity × USDA portion weight (or the unit's default) × weight_factor.", ["recipes", "recipe_line_grams"], ["line_grams_recipe"], ["FROM recipes", "JOIN recipe_line_grams"]),
+            step("Attach USDA nutrients", "Each line's food gets its four macro rows (per 100 g): energy 1008, protein 1003, fat 1004, carbohydrate 1005.", ["recipe_line_grams", "food_nutrients"], ["line_grams_nutrients"], ["JOIN food_nutrients", "fn.nutrient_id IN"]),
+            step("Pivot and divide by servings", "Group by recipe. SUM(CASE ...) adds grams × amount / 100 for one nutrient at a time; NULLIF avoids division by zero servings.", ["recipes", "recipe_line_grams", "food_nutrients"], clauses=["SUM(CASE", "NULLIF(", "GROUP BY"]),
+            step("Measure coverage", "Count lines with a weight (DISTINCT, because each line now has four nutrient rows) and, in a correlated subquery, all lines except pinches and 'to taste'.", ["recipe_line_grams", "recipe_ingredients", "units"], ["line_recipe", "line_unit"], ["COUNT(DISTINCT CASE", "SELECT COUNT(*)", "unit_kind <> 'negligible'"]),
+            step("Keep reliable results and rank", "HAVING drops recipes with less than 80% of lines counted, then the highest protein per serving comes first.", ["recipes"], clauses=["HAVING", "ORDER BY protein_g DESC", "LIMIT"]),
         ],
     },
 }

@@ -6,6 +6,7 @@ const positions = {
   users: [20, 220], favorites: [280, 220], recipe_ingredients: [540, 220], ingredients: [800, 220],
   pantry: [20, 420], ingredient_food_map: [800, 420],
   food_categories: [20, 620], food_items: [280, 620], food_nutrients: [540, 620], nutrients: [800, 620],
+  recipe_line_grams: [280, 420], units: [20, 820], food_portions: [280, 820],
 };
 const W = 230, H = 156;
 
@@ -30,14 +31,14 @@ export function renderERD(target, schema, query, activeStep) {
   const usedEdges = new Set(query.relationships);
   const activeEdges = new Set(activeStep.relationships);
   target.innerHTML = `<div class="erd-scroll" tabindex="0" role="region" aria-label="Interactive FoodWise schema; scroll horizontally on small screens">
-    <svg class="erd-svg" viewBox="0 0 1050 800" aria-label="FoodWise ERD, 14 tables" role="group">
+    <svg class="erd-svg" viewBox="0 0 1050 1000" aria-label="FoodWise ERD, ${schema.tables.length} tables and views" role="group">
       <defs><marker id="erd-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10" fill="currentColor"/></marker></defs>
       ${allEdges.map(edge => `<path class="erd-edge ${usedEdges.has(edge.id) ? "used" : "unused"} ${activeEdges.has(edge.id) ? "current" : ""} ${edge.kind === "query_join" ? "query-join" : ""}"
         data-edge="${escapeHTML(edge.id)}" d="${curve(edge.source, edge.target)}" marker-end="url(#erd-arrow)"><title>${escapeHTML(edge.source)} → ${escapeHTML(edge.target)} (${edge.kind === "query_join" ? "query equality, not a foreign key" : "foreign key → referenced key"})</title></path>`).join("")}
       ${schema.tables.map(table => {
         const [x, y] = positions[table.name];
-        return `<g class="erd-table ${used.has(table.name) ? "used" : "unrelated"} ${active.has(table.name) ? "current" : ""}" data-table="${escapeHTML(table.name)}" transform="translate(${x} ${y})" tabindex="0" role="button" aria-label="Inspect ${escapeHTML(table.name)}">
-          <rect width="${W}" height="${H}" rx="10"/><text class="erd-title" x="12" y="27">${escapeHTML(table.name)}</text>
+        return `<g class="erd-table ${table.kind === "view" ? "view" : ""} ${used.has(table.name) ? "used" : "unrelated"} ${active.has(table.name) ? "current" : ""}" data-table="${escapeHTML(table.name)}" transform="translate(${x} ${y})" tabindex="0" role="button" aria-label="Inspect ${escapeHTML(table.name)}">
+          <rect width="${W}" height="${H}" rx="10"/><text class="erd-title" x="12" y="27">${escapeHTML(table.name)}${table.kind === "view" ? '<tspan class="erd-kind"> VIEW</tspan>' : ""}</text>
           <line x1="0" y1="42" x2="${W}" y2="42"/>
           ${table.fields.map((field, index) => {
             const pk = table.primary_key.includes(field), fk = table.foreign_keys.includes(field);
@@ -46,13 +47,15 @@ export function renderERD(target, schema, query, activeStep) {
         </g>`;
       }).join("")}
     </svg></div>
-    <p class="erd-legend"><span>Green: used by query</span><span>Amber: current step</span><span>Solid: FK → referenced key</span><span>Dashed: query join only</span></p>
+    <p class="erd-legend"><span>Green: used by query</span><span>Amber: current step</span><span>Solid: FK → referenced key</span><span>Dashed: query join only</span><span>Dashed box: view</span></p>
     <div class="erd-inspector" aria-live="polite">Select a table to inspect its keys and relationships. Non-key fields are a representative subset.</div>`;
   target.querySelectorAll("[data-table]").forEach(node => {
     const inspect = () => {
       const table = schema.tables.find(t => t.name === node.dataset.table);
       const edges = schema.relationships.filter(edge => edge.source.startsWith(`${table.name}.`) || edge.target.startsWith(`${table.name}.`));
-      target.querySelector(".erd-inspector").innerHTML = `<strong>${escapeHTML(table.name)}</strong><p>Primary key: ${escapeHTML(table.primary_key.join(" + "))}</p>
+      target.querySelector(".erd-inspector").innerHTML = `<strong>${escapeHTML(table.name)}</strong><p>${table.kind === "view"
+        ? "View: a stored SELECT over recipe_ingredients, ingredient_food_map, units and food_portions. It has no keys of its own."
+        : `Primary key: ${escapeHTML(table.primary_key.join(" + "))}`}</p>
         <ul>${edges.map(edge => `<li>${escapeHTML(edge.source)} → ${escapeHTML(edge.target)}</li>`).join("")}</ul>`;
     };
     node.addEventListener("click", inspect);

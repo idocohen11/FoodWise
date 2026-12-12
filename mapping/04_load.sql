@@ -36,3 +36,9 @@ SELECT COUNT(*) AS recipe_lines,
                    WHERE fm.ingredient_id = ri.ingredient_id
                      AND fm.is_primary)) AS mapped_lines
 FROM recipe_ingredients ri;
+
+-- Remove the intermediate tables: they are rebuilt by 01–03 on every run,
+-- and the database (and the ERD in Workbench / Query Explorer) keeps only
+-- the project tables. The curated lists live in the SQL files, not in the DB.
+DROP TABLE IF EXISTS map_final, map_choice, map_candidates, map_variants,
+                     map_manual, map_synonyms, map_weight_factors;

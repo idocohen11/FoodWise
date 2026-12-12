@@ -77,6 +77,7 @@ SQL = MappingProxyType({
     "top_ingredients_country": TOP_INGREDIENTS_COUNTRY,
     "favorite_preferences": queries.PREFERENCES,
     "usda_comparison": USDA_COMPARISON,
+    "recipe_nutrition": queries.RECIPE_PROTEIN_RANKING,
 })
 
 # Fixed session controls; these affect this connection only, not stored data.

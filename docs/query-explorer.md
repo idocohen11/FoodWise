@@ -3,7 +3,7 @@
 Open **http://127.0.0.1:5000/#/query-explorer**.
 
 The explorer is part of the existing Flask/vanilla JavaScript application. It is
-a teaching tool for six fixed, read-only queries, not an SQL console. No new
+a teaching tool for seven fixed, read-only queries, not an SQL console. No new
 runtime dependencies, schema changes, indexes, authentication, or seed data are
 required.
 
@@ -109,7 +109,7 @@ Endpoints:
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| GET | `/api/query-explorer/queries` | Six definitions and the 14-table ERD metadata |
+| GET | `/api/query-explorer/queries` | Seven definitions and the ERD metadata (16 tables, 1 view) |
 | GET | `/api/query-explorer/<query_key>` | One definition and its exact SQL template |
 | POST | `/api/query-explorer/<query_key>/explain` | Execute read-only plans and result preview |
 

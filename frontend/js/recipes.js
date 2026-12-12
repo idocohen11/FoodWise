@@ -153,6 +153,12 @@ const NOT_COUNTED = {
   negligible: row => row.unit === "pinch" ? "a pinch" : "to taste",
 };
 
+/** "25 g per serving (100 g in recipe)"; only the recipe amount when servings are unknown. */
+function gramsLabel(grams, servings) {
+  if (!(servings > 0)) return `${format(grams, " g")} in recipe`;
+  return `${format(Math.round(10 * grams / servings) / 10, " g")} per serving (${format(grams, " g")} in recipe)`;
+}
+
 /** "Where the nutrition comes from": USDA totals per serving and a bar per ingredient. */
 function renderNutrition(target, nutrition, recipe) {
   const counted = nutrition.ingredients.filter(row => row.status === "counted");
@@ -172,14 +178,14 @@ function renderNutrition(target, nutrition, recipe) {
     target.innerHTML = `<p class="eyebrow">CALCULATED FROM USDA</p>
       <div class="section-heading"><h2>Where the nutrition comes from</h2>
         <span class="badge neutral">${nutrition.lines_counted} of ${nutrition.lines_total} ingredients counted</span></div>
-      <p class="muted nutrition-lede">Per serving, from USDA FoodData Central values for each ingredient. The recipe's own figures are shown for comparison.</p>
+      <p class="muted nutrition-lede">All values are per serving${nutrition.base_servings > 0 ? ` (the recipe makes ${format(nutrition.base_servings)})` : ""}, from USDA FoodData Central values for each ingredient. The recipe's own figures are shown for comparison.</p>
       <div class="nutrient-tabs" role="group" aria-label="Choose a nutrient">${NUTRIENTS.map(item => `
         <button type="button" class="nutrient-tab" data-nutrient="${item.key}" aria-pressed="${item.key === selected}">
           <span>${item.label}</span><strong>${format(nutrition.per_serving[item.key], item.unit)}</strong>
           <small>Recipe: ${format(recipe[item.recipe], item.unit)}</small></button>`).join("")}</div>
       <ul class="breakdown" aria-label="${nutrient.label} by ingredient">${rows.map(({ row, value }) => `
         <li><div class="breakdown-name"><strong>${escapeHTML(row.ingredient_name)}</strong>
-          <small>${format(row.grams, " g")} · ${escapeHTML(row.usda_food || "")}</small></div>
+          <small>${gramsLabel(row.grams, nutrition.base_servings)} · ${escapeHTML(row.usda_food || "")}</small></div>
         <div class="bar-track" aria-hidden="true"><span style="width:${max > 0 ? 100 * value / max : 0}%"></span></div>
         <div class="breakdown-value"><strong>${format(Math.round(value * 10) / 10, nutrient.unit)}</strong>
           <small>${total > 0 ? format(Math.round(1000 * value / total) / 10, "%") : "–"}</small></div></li>`).join("")}</ul>

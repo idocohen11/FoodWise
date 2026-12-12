@@ -49,7 +49,7 @@ export async function renderExplorer(root, { signal, params = new URLSearchParam
   try {
     const catalog = await request("/query-explorer/queries", { signal });
     if (signal.aborted) return;
-    if (!Array.isArray(catalog.queries) || catalog.schema?.tables?.length !== 14) {
+    if (!Array.isArray(catalog.queries) || !(catalog.schema?.tables?.length > 0)) {
       throw new Error("The server returned incomplete explorer metadata.");
     }
     const queryKey = params.get("query") || "pantry_match";
@@ -60,7 +60,7 @@ export async function renderExplorer(root, { signal, params = new URLSearchParam
     let generation = 0;
     signal.addEventListener("abort", () => runController?.abort(), { once: true });
     root.innerHTML = heading("FROM INGREDIENTS TO INSIGHT", "Query Explorer.", "Follow the relationships. Read the SQL. See what MySQL actually does.")
-      + `<div class="explorer-banner">${icon("chart")}<p><strong>Six questions. One connected database.</strong> Explore predefined SELECT queries. The diagram is a logical walkthrough; the execution plan shows MySQL's physical strategy.</p></div>
+      + `<div class="explorer-banner">${icon("chart")}<p><strong>${catalog.queries.length} questions. One connected database.</strong> Explore predefined SELECT queries. The diagram is a logical walkthrough; the execution plan shows MySQL's physical strategy.</p></div>
       <section class="surface explorer-selector"><label for="query-select">Explore a query</label><select id="query-select">${catalog.queries.map(item => `<option value="${esc(item.key)}" ${item.key === queryKey ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select>
         <div><h2>${esc(query.name)}</h2><p class="muted">${esc(query.description)}</p></div><span class="badge neutral">${query.tables.length} tables involved</span></section>
       <div class="explorer-workspace">
@@ -75,7 +75,7 @@ export async function renderExplorer(root, { signal, params = new URLSearchParam
             <p class="input-hint">Runs on your real MySQL database in a read-only transaction. The USDA query may take longer. Each statement has an 8-second server time limit.</p>
           </form>
         </section>
-        <section class="surface explorer-schema-panel"><div class="section-heading"><div><p class="eyebrow">THE RELATIONSHIPS BEHIND THE RESULT</p><h2>A map of FoodWise.</h2></div><span class="badge neutral">14 tables</span></div>
+        <section class="surface explorer-schema-panel"><div class="section-heading"><div><p class="eyebrow">THE RELATIONSHIPS BEHIND THE RESULT</p><h2>A map of FoodWise.</h2></div><span class="badge neutral">${catalog.schema.tables.length} tables and views</span></div>
           <div id="explorer-erd"></div>
           <div class="step-panel"><div class="step-heading"><span id="step-counter" class="badge ready"></span><strong id="step-title"></strong></div><p id="step-description" aria-live="polite"></p>
             <div class="step-controls"><button class="button secondary" type="button" id="step-prev">← Previous step</button><button class="button secondary" type="button" id="step-next">Next step ${icon("arrow")}</button><button class="button quiet" type="button" id="step-reset">Reset</button></div>

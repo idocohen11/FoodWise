@@ -10,7 +10,7 @@ A full-stack food management application built around a **MySQL 8 relational dat
 - **Pantry management:** search for ingredients, add or update pantry entries, and remove them.
 - **Pantry-based recommendations:** discover recipes based on available ingredients and inspect missing ingredients.
 - **Favorites and analytics:** save recipes and explore preference summaries.
-- **Query Explorer:** inspect six predefined, read-only SQL queries, their results, execution plans, and an interactive ERD.
+- **Query Explorer:** inspect seven predefined, read-only SQL queries, their results, execution plans, and an interactive ERD.
 - **Database-first design:** explicit parameterized SQL; joins, filters, sorting, and pagination execute in MySQL rather than being simulated in the UI.
 
 ## Architecture

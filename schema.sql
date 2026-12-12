@@ -372,6 +372,69 @@ CREATE INDEX idx_ingredient_food_map_primary
 
 
 -- =========================================================
+-- 4b. UNITS, PORTION WEIGHTS AND GRAMS OF RECIPE LINES
+-- =========================================================
+-- Recipe units and their weight in grams when no USDA portion is known
+-- (mass exact, volume as 1 ml = 1 g, count from food_portions, negligible = 0).
+-- An existing database gets these from nutrition/01_tables.sql and
+-- nutrition/03_recipe_nutrition.sql instead.
+CREATE TABLE units (
+    unit_code     VARCHAR(20)   NOT NULL,
+    unit_kind     ENUM('mass', 'volume', 'count', 'negligible') NOT NULL,
+    default_grams DECIMAL(10,3) NULL,
+
+    CONSTRAINT pk_units PRIMARY KEY (unit_code)
+) ENGINE=InnoDB;
+
+INSERT INTO units (unit_code, unit_kind, default_grams) VALUES
+    ('g',       'mass',       1),
+    ('kg',      'mass',       1000),
+    ('ml',      'volume',     1),
+    ('l',       'volume',     1000),
+    ('tbsp',    'volume',     15),
+    ('tsp',     'volume',     5),
+    ('piece',   'count',      NULL),
+    ('clove',   'count',      NULL),
+    ('sprig',   'count',      1),
+    ('slice',   'count',      NULL),
+    ('pinch',   'negligible', 0),
+    ('toTaste', 'negligible', 0);
+
+-- USDA SR Legacy food_portion.csv (loaded by nutrition/load_portions.py).
+-- unit_code marks the one portion that stands for a recipe unit of that food
+-- (nutrition/02_assign_units.sql); UNIQUE allows only one per food and unit.
+CREATE TABLE food_portions (
+    portion_id  BIGINT        NOT NULL,
+    fdc_id      BIGINT        NOT NULL,
+    seq_num     SMALLINT      NOT NULL,
+    amount      DECIMAL(8,3)  NOT NULL,
+    modifier    VARCHAR(100)  NOT NULL,
+    gram_weight DECIMAL(9,2)  NOT NULL,
+    unit_code   VARCHAR(20)   NULL,
+
+    CONSTRAINT pk_food_portions PRIMARY KEY (portion_id),
+    CONSTRAINT uq_food_portions_unit UNIQUE (fdc_id, unit_code),
+    CONSTRAINT fk_food_portions_food
+        FOREIGN KEY (fdc_id) REFERENCES food_items(fdc_id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_food_portions_unit
+        FOREIGN KEY (unit_code) REFERENCES units(unit_code)
+) ENGINE=InnoDB;
+
+-- View: grams of every recipe line linked to a USDA food
+-- = quantity × weight of one unit × share that is eaten (weight_factor).
+CREATE VIEW recipe_line_grams AS
+SELECT ri.recipe_id, ri.recipe_ingredient_id, fm.fdc_id,
+       ri.quantity
+         * COALESCE(fp.gram_weight / fp.amount, u.default_grams)
+         * fm.weight_factor AS grams
+FROM recipe_ingredients ri
+JOIN ingredient_food_map fm ON fm.ingredient_id = ri.ingredient_id AND fm.is_primary
+JOIN units u                ON u.unit_code = ri.unit
+LEFT JOIN food_portions fp  ON fp.fdc_id = fm.fdc_id AND fp.unit_code = ri.unit;
+
+
+-- =========================================================
 -- 5. SMALL DEMO SEED
 -- =========================================================
 -- This is intentionally minimal.
@@ -389,7 +452,7 @@ ON DUPLICATE KEY UPDATE username = VALUES(username);
 -- Show all created tables:
 SHOW TABLES;
 
--- Confirm table count (expected: 14):
+-- Confirm table count (expected: 16 tables and 1 view):
 SELECT COUNT(*) AS table_count
 FROM information_schema.tables
 WHERE table_schema = DATABASE();

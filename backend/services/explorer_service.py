@@ -19,6 +19,7 @@ BINDINGS = {
     "top_ingredients_country": ["limit"],
     "favorite_preferences": ["user_id"],
     "usda_comparison": ["min_protein", "limit"],
+    "recipe_nutrition": ["limit"],
 }
 
 
@@ -84,7 +85,7 @@ def bind_parameters(db, key, values):
             resolved["name"] = f"%{name}%"
         resolved.update(limit=PREVIEW_LIMIT, offset=0)
         return resolved, resolved
-    if key in ("pantry_match", "top_ingredients_country", "usda_comparison"):
+    if key in ("pantry_match", "top_ingredients_country", "usda_comparison", "recipe_nutrition"):
         resolved["limit"] = PREVIEW_LIMIT
     if key == "pantry_match":
         resolved["offset"] = 0

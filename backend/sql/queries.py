@@ -117,6 +117,35 @@ WHERE r.recipe_id = %s
 GROUP BY r.recipe_id, r.base_servings
 """
 
+# Recipes with the most protein per serving, calculated from USDA values.
+# Only recipes where at least 80% of the relevant lines have a weight, so that
+# incomplete calculations do not look like light recipes.
+RECIPE_PROTEIN_RANKING = """
+SELECT r.recipe_id, r.name AS recipe_name, r.base_servings,
+       ROUND(SUM(CASE WHEN fn.nutrient_id = 1008 THEN g.grams * fn.amount / 100 END)
+             / NULLIF(r.base_servings, 0)) AS kcal,
+       ROUND(SUM(CASE WHEN fn.nutrient_id = 1003 THEN g.grams * fn.amount / 100 END)
+             / NULLIF(r.base_servings, 0), 1) AS protein_g,
+       ROUND(SUM(CASE WHEN fn.nutrient_id = 1004 THEN g.grams * fn.amount / 100 END)
+             / NULLIF(r.base_servings, 0), 1) AS fat_g,
+       ROUND(SUM(CASE WHEN fn.nutrient_id = 1005 THEN g.grams * fn.amount / 100 END)
+             / NULLIF(r.base_servings, 0), 1) AS carbs_g,
+       COUNT(DISTINCT CASE WHEN g.grams > 0 THEN g.recipe_ingredient_id END) AS lines_counted,
+       (SELECT COUNT(*)
+        FROM recipe_ingredients x
+        JOIN units ux ON ux.unit_code = x.unit
+        WHERE x.recipe_id = r.recipe_id
+          AND ux.unit_kind <> 'negligible') AS lines_total
+FROM recipes r
+JOIN recipe_line_grams g ON g.recipe_id = r.recipe_id
+JOIN food_nutrients fn   ON fn.fdc_id = g.fdc_id
+                        AND fn.nutrient_id IN (1003, 1004, 1005, 1008)
+GROUP BY r.recipe_id, r.name, r.base_servings
+HAVING lines_counted >= 0.8 * lines_total
+ORDER BY protein_g DESC, r.recipe_id
+LIMIT %s
+"""
+
 PANTRY_LIST = """
 SELECT p.ingredient_id, i.name AS ingredient_name, p.quantity, p.unit, p.updated_at
 FROM pantry p JOIN ingredients i ON i.ingredient_id = p.ingredient_id
