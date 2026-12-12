@@ -89,6 +89,7 @@ export async function renderDetails(root, { signal, recipeId }) {
       <div class="detail-stats">
         ${[["Prep time", data.prep_minutes, " min"], ["Cook time", data.cook_minutes, " min"], ["Calories", data.calories_per_serving, " kcal"], ["Protein", data.protein_g_per_serving, " g"], ["Fat", data.fat_g_per_serving, " g"], ["Carbs", data.carbs_g_per_serving, " g"]].map(([label, value, unit]) => `<div><span>${label}</span><strong>${format(value, unit)}</strong></div>`).join("")}
       </div><p class="nutrition-note">Nutrition per serving${data.base_servings ? ` · Recipe makes ${format(data.base_servings)} servings` : ""}</p>
+      <section id="nutrition-section" class="surface nutrition-panel" aria-live="polite"></section>
       <div class="detail-grid"><aside><section class="surface ingredient-panel"><div class="section-heading"><h2>Ingredients</h2><span class="badge neutral">${data.ingredients.length} lines</span></div>
         ${data.ingredients.length ? `<ul class="ingredient-list">${data.ingredients.map(row => `<li><div><strong>${escapeHTML(row.ingredient_name)}</strong>${row.note ? `<small>${escapeHTML(row.note)}</small>` : ""}</div><span>${escapeHTML(quantity(row))}</span></li>`).join("")}</ul>` : `<p class="muted">No ingredients have been listed for this recipe.</p>`}
       </section><section id="missing-section" class="surface missing-panel" aria-live="polite"></section></aside>
@@ -127,6 +128,70 @@ export async function renderDetails(root, { signal, recipeId }) {
         paint();
       } catch (error) { if (!signal.aborted) failure(target, error, loadFavorite); }
     };
-    await Promise.all([loadMissing(), loadFavorite()]);
+    const loadNutrition = async () => {
+      const target = root.querySelector("#nutrition-section");
+      loading(target, "Calculating nutrition from USDA data…");
+      try {
+        const nutrition = await api.nutrition(recipeId, signal);
+        if (signal.aborted) return;
+        renderNutrition(target, nutrition, data);
+      } catch (error) { if (!signal.aborted) failure(target, error, loadNutrition); }
+    };
+    await Promise.all([loadMissing(), loadFavorite(), loadNutrition()]);
   } catch (error) { if (!signal.aborted) failure(root, error, () => renderDetails(root, { signal, recipeId })); }
+}
+
+const NUTRIENTS = [
+  { key: "kcal", label: "Calories", unit: " kcal", recipe: "calories_per_serving" },
+  { key: "protein_g", label: "Protein", unit: " g", recipe: "protein_g_per_serving" },
+  { key: "fat_g", label: "Fat", unit: " g", recipe: "fat_g_per_serving" },
+  { key: "carbs_g", label: "Carbs", unit: " g", recipe: "carbs_g_per_serving" },
+];
+const NOT_COUNTED = {
+  no_usda_food: () => "no USDA match",
+  no_weight: row => `no weight known for “${row.unit || "unit"}”`,
+  negligible: row => row.unit === "pinch" ? "a pinch" : "to taste",
+};
+
+/** "Where the nutrition comes from": USDA totals per serving and a bar per ingredient. */
+function renderNutrition(target, nutrition, recipe) {
+  const counted = nutrition.ingredients.filter(row => row.status === "counted");
+  const skipped = nutrition.ingredients.filter(row => row.status !== "counted");
+  if (!counted.length) {
+    target.innerHTML = `<p class="eyebrow">CALCULATED FROM USDA</p><h2>Where the nutrition comes from</h2>
+      <p class="muted nutrition-lede">None of this recipe's ingredients are linked to USDA foods yet, so it can't be calculated.</p>`;
+    return;
+  }
+  const paint = selected => {
+    const nutrient = NUTRIENTS.find(item => item.key === selected);
+    const values = counted.map(row => row[selected] ?? 0);
+    const total = values.reduce((sum, value) => sum + value, 0);
+    const max = Math.max(...values, 0);
+    const rows = counted.map((row, index) => ({ row, value: values[index] }))
+      .sort((a, b) => b.value - a.value);
+    target.innerHTML = `<p class="eyebrow">CALCULATED FROM USDA</p>
+      <div class="section-heading"><h2>Where the nutrition comes from</h2>
+        <span class="badge neutral">${nutrition.lines_counted} of ${nutrition.lines_total} ingredients counted</span></div>
+      <p class="muted nutrition-lede">Per serving, from USDA FoodData Central values for each ingredient. The recipe's own figures are shown for comparison.</p>
+      <div class="nutrient-tabs" role="group" aria-label="Choose a nutrient">${NUTRIENTS.map(item => `
+        <button type="button" class="nutrient-tab" data-nutrient="${item.key}" aria-pressed="${item.key === selected}">
+          <span>${item.label}</span><strong>${format(nutrition.per_serving[item.key], item.unit)}</strong>
+          <small>Recipe: ${format(recipe[item.recipe], item.unit)}</small></button>`).join("")}</div>
+      <ul class="breakdown" aria-label="${nutrient.label} by ingredient">${rows.map(({ row, value }) => `
+        <li><div class="breakdown-name"><strong>${escapeHTML(row.ingredient_name)}</strong>
+          <small>${format(row.grams, " g")} · ${escapeHTML(row.usda_food || "")}</small></div>
+        <div class="bar-track" aria-hidden="true"><span style="width:${max > 0 ? 100 * value / max : 0}%"></span></div>
+        <div class="breakdown-value"><strong>${format(Math.round(value * 10) / 10, nutrient.unit)}</strong>
+          <small>${total > 0 ? format(Math.round(1000 * value / total) / 10, "%") : "–"}</small></div></li>`).join("")}</ul>
+      ${skipped.length ? `<p class="breakdown-note">Not counted: ${skipped.map(row =>
+        `${escapeHTML(row.ingredient_name)} (${escapeHTML(NOT_COUNTED[row.status](row))})`).join(" · ")}</p>` : ""}
+      <p class="breakdown-note">Weights use USDA portions (e.g. one medium onion) and assumptions: about a quarter of frying oil is absorbed, bones are excluded from meat on the bone.</p>`;
+    target.querySelectorAll("[data-nutrient]").forEach(button => {
+      button.onclick = () => {
+        paint(button.dataset.nutrient);
+        target.querySelector(`[data-nutrient="${button.dataset.nutrient}"]`).focus();
+      };
+    });
+  };
+  paint("kcal");
 }

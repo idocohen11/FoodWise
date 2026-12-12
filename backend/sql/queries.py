@@ -56,6 +56,67 @@ SELECT step_no, instruction, minutes FROM recipe_steps
 WHERE recipe_id = %s ORDER BY step_no
 """
 
+# Nutrition from USDA (needs mapping/ and nutrition/ scripts, view recipe_line_grams).
+# One row per recipe line, per serving. LEFT JOINs keep lines without a USDA food,
+# so the page can show what was not counted and why.
+RECIPE_NUTRITION_LINES = """
+SELECT ri.recipe_ingredient_id, ri.line_no, i.name AS ingredient_name,
+       ri.quantity, ri.unit,
+       MAX(f.description) AS usda_food,
+       CASE
+           WHEN u.unit_kind = 'negligible' THEN 'negligible'
+           WHEN MAX(g.fdc_id) IS NULL THEN 'no_usda_food'
+           WHEN MAX(g.grams) IS NULL THEN 'no_weight'
+           ELSE 'counted'
+       END AS status,
+       ROUND(MAX(g.grams), 1) AS grams,
+       ROUND(SUM(CASE WHEN fn.nutrient_id = 1008 THEN g.grams * fn.amount / 100 END)
+             / NULLIF(r.base_servings, 0), 1) AS kcal,
+       ROUND(SUM(CASE WHEN fn.nutrient_id = 1003 THEN g.grams * fn.amount / 100 END)
+             / NULLIF(r.base_servings, 0), 2) AS protein_g,
+       ROUND(SUM(CASE WHEN fn.nutrient_id = 1004 THEN g.grams * fn.amount / 100 END)
+             / NULLIF(r.base_servings, 0), 2) AS fat_g,
+       ROUND(SUM(CASE WHEN fn.nutrient_id = 1005 THEN g.grams * fn.amount / 100 END)
+             / NULLIF(r.base_servings, 0), 2) AS carbs_g
+FROM recipe_ingredients ri
+JOIN recipes r                ON r.recipe_id = ri.recipe_id
+JOIN ingredients i            ON i.ingredient_id = ri.ingredient_id
+LEFT JOIN units u             ON u.unit_code = ri.unit
+LEFT JOIN recipe_line_grams g ON g.recipe_ingredient_id = ri.recipe_ingredient_id
+LEFT JOIN food_items f        ON f.fdc_id = g.fdc_id
+LEFT JOIN food_nutrients fn   ON fn.fdc_id = g.fdc_id
+                             AND fn.nutrient_id IN (1003, 1004, 1005, 1008)
+WHERE ri.recipe_id = %s
+GROUP BY ri.recipe_ingredient_id, ri.line_no, i.name, ri.quantity, ri.unit,
+         u.unit_kind, r.base_servings
+ORDER BY kcal DESC, ri.line_no  -- NULLs (not counted) sort last in DESC
+"""
+# Totals per serving and coverage: lines with a weight vs. all lines that matter
+# (pinches and "to taste" excluded). LEFT JOINs return a row even with no USDA data.
+RECIPE_NUTRITION_TOTALS = """
+SELECT r.recipe_id, r.base_servings,
+       ROUND(SUM(CASE WHEN fn.nutrient_id = 1008 THEN g.grams * fn.amount / 100 END)
+             / NULLIF(r.base_servings, 0)) AS kcal,
+       ROUND(SUM(CASE WHEN fn.nutrient_id = 1003 THEN g.grams * fn.amount / 100 END)
+             / NULLIF(r.base_servings, 0), 1) AS protein_g,
+       ROUND(SUM(CASE WHEN fn.nutrient_id = 1004 THEN g.grams * fn.amount / 100 END)
+             / NULLIF(r.base_servings, 0), 1) AS fat_g,
+       ROUND(SUM(CASE WHEN fn.nutrient_id = 1005 THEN g.grams * fn.amount / 100 END)
+             / NULLIF(r.base_servings, 0), 1) AS carbs_g,
+       COUNT(DISTINCT CASE WHEN g.grams > 0 THEN g.recipe_ingredient_id END) AS lines_counted,
+       (SELECT COUNT(*)
+        FROM recipe_ingredients x
+        JOIN units ux ON ux.unit_code = x.unit
+        WHERE x.recipe_id = r.recipe_id
+          AND ux.unit_kind <> 'negligible') AS lines_total
+FROM recipes r
+LEFT JOIN recipe_line_grams g ON g.recipe_id = r.recipe_id
+LEFT JOIN food_nutrients fn   ON fn.fdc_id = g.fdc_id
+                             AND fn.nutrient_id IN (1003, 1004, 1005, 1008)
+WHERE r.recipe_id = %s
+GROUP BY r.recipe_id, r.base_servings
+"""
+
 PANTRY_LIST = """
 SELECT p.ingredient_id, i.name AS ingredient_name, p.quantity, p.unit, p.updated_at
 FROM pantry p JOIN ingredients i ON i.ingredient_id = p.ingredient_id

@@ -210,3 +210,35 @@ def test_unexpected_error_is_json(client, connector):
     response = client.get("/api/health")
     assert response.status_code == 500
     assert "secret" not in response.get_data(as_text=True)
+
+
+def test_recipe_nutrition(client, connector):
+    cursor(connector).fetchone.side_effect = [
+        {"recipe_id": 231},
+        {"recipe_id": 231, "base_servings": 4, "kcal": Decimal("1221"), "protein_g": Decimal("65.9"),
+         "fat_g": Decimal("81.6"), "carbs_g": Decimal("53.3"), "lines_counted": 10, "lines_total": 10},
+    ]
+    cursor(connector).fetchall.return_value = [
+        {"recipe_ingredient_id": 5, "ingredient_name": "Beef", "status": "counted",
+         "grams": Decimal("700.0"), "kcal": Decimal("444.5")},
+    ]
+    response = client.get("/api/recipes/231/nutrition")
+    assert response.status_code == 200
+    assert response.json["per_serving"] == {"kcal": 1221, "protein_g": 65.9, "fat_g": 81.6, "carbs_g": 53.3}
+    assert response.json["lines_counted"] == 10 and response.json["lines_total"] == 10
+    assert response.json["ingredients"][0]["kcal"] == 444.5
+    calls = [call.args for call in cursor(connector).execute.call_args_list]
+    assert calls == [(queries.RECIPE_EXISTS, (231,)),
+                     (queries.RECIPE_NUTRITION_TOTALS, (231,)),
+                     (queries.RECIPE_NUTRITION_LINES, (231,))]
+    assert not connector.return_value.commit.called
+
+
+def test_recipe_nutrition_unknown_recipe(client, connector):
+    cursor(connector).fetchone.side_effect = [None]
+    response = client.get("/api/recipes/99999/nutrition")
+    assert response.status_code == 404
+
+
+def test_recipe_nutrition_rejects_parameters(client, connector):
+    assert client.get("/api/recipes/1/nutrition?debug=1").status_code == 400

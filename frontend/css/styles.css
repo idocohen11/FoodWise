@@ -175,6 +175,26 @@
   .ingredient-list strong { font-weight: 550; }
   .ingredient-list small { display: block; color: var(--muted); font-size: .73rem; margin-top: 5px; }
   .ingredient-list li > span { text-align: right; color: var(--muted); flex: 0 0 auto; max-width: 40%; }
+  .nutrition-panel { margin-bottom: 28px; }
+  .nutrition-panel h2 { font-size: 1.28rem; }
+  .nutrition-lede { font-size: .83rem; margin-top: 9px; }
+  .nutrient-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 22px 0 24px; }
+  .nutrient-tab { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 13px 15px; border: 1px solid var(--line); border-radius: 12px; background: white; color: var(--ink); }
+  .nutrient-tab span { font-size: .74rem; color: var(--muted); }
+  .nutrient-tab strong { font-size: 1.15rem; font-weight: 650; }
+  .nutrient-tab small { font-size: .7rem; color: var(--muted); }
+  .nutrient-tab[aria-pressed="true"] { border-color: var(--green); background: var(--green-light); box-shadow: inset 0 0 0 1px var(--green); }
+  .nutrient-tab:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+  .breakdown { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+  .breakdown li { display: grid; grid-template-columns: minmax(150px, 1.3fr) 3fr minmax(80px, auto); gap: 18px; align-items: center; }
+  .breakdown-name { min-width: 0; }
+  .breakdown-name strong { font-size: .88rem; font-weight: 550; }
+  .breakdown-name small, .breakdown-value small { display: block; font-size: .7rem; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+  .breakdown-value { text-align: right; }
+  .breakdown-value strong { font-size: .92rem; font-weight: 650; }
+  .breakdown .bar-track { height: 13px; }
+  .breakdown li:nth-child(2n) .bar-track span { background: #b4c69b; }
+  .breakdown-note { font-size: .74rem; color: var(--muted); margin-top: 18px; line-height: 1.6; }
   .missing-panel { background: #f0f4e8; border-color: #dbe4d0; }
   .missing-panel h2 { font-size: 1.28rem; }
   .missing-panel > p { margin-top: 9px; font-size: .83rem; }
@@ -298,9 +318,12 @@
     .table-wrap { padding: 0; }
     .page-heading { flex-direction: column; align-items: flex-start; }
     .chart-row { grid-template-columns: 90px 1fr 90px; gap: 15px; }
+    .nutrient-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 600px) {
     main { padding: 28px 18px 42px; }
+    .breakdown li { grid-template-columns: 1fr auto; gap: 6px 12px; }
+    .breakdown .bar-track { grid-column: 1 / -1; grid-row: 2; }
     .header-inner { padding: 14px 18px; }
     .brand { font-size: 1.4rem; }
     .brand img { width: 30px; height: 30px; }

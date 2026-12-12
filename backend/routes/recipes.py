@@ -30,3 +30,9 @@ def missing_ingredients(recipe_id):
     recipe_id = integer(recipe_id, "recipe_id")
     return jsonify(recipe_id=recipe_id,
                    missing_ingredients=recipe_service.missing_ingredients(recipe_id))
+
+
+@bp.get("/recipes/<recipe_id>/nutrition")
+def nutrition(recipe_id):
+    query_params(set())
+    return jsonify(recipe_service.nutrition(integer(recipe_id, "recipe_id")))

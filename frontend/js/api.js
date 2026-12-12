@@ -96,6 +96,21 @@ export async function recipe(recipeId, signal) {
   return data;
 }
 
+const nutritionLine = row => row && id(row.recipe_ingredient_id) && typeof row.ingredient_name === "string"
+  && ["counted", "no_usda_food", "no_weight", "negligible"].includes(row.status)
+  && ["grams", "kcal", "protein_g", "fat_g", "carbs_g"].every(key => numeric(row[key]));
+
+export async function nutrition(recipeId, signal) {
+  const data = await request(`/recipes/${encodeURIComponent(recipeId)}/nutrition`, { signal });
+  const totals = data.per_serving;
+  if (!totals || !["kcal", "protein_g", "fat_g", "carbs_g"].every(key => numeric(totals[key]))
+    || !Number.isInteger(data.lines_counted) || !Number.isInteger(data.lines_total)
+    || !Array.isArray(data.ingredients) || !data.ingredients.every(nutritionLine)) {
+    throw new ApiError("The nutrition response is incomplete. Please try again.");
+  }
+  return data;
+}
+
 export const saveFavorite = recipeId => request(`/favorites/${recipeId}`, { method: "POST" });
 export const deleteFavorite = recipeId => request(`/favorites/${recipeId}`, { method: "DELETE" });
 export const savePantry = body => request("/pantry", { method: "POST", body });
