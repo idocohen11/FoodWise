@@ -341,6 +341,9 @@ CREATE TABLE ingredient_food_map (
     -- share of the ingredient weight that is eaten as this food
     -- (frying oil is mostly left in the pan, meat on the bone includes bones)
     weight_factor DECIMAL(4,3) NOT NULL DEFAULT 1.000,
+    -- upper limit of the eaten amount per serving, in grams (NULL = no limit):
+    -- deep-frying oil soaks in by the amount of food fried, not by the oil in the pot
+    max_grams_per_serving DECIMAL(6,1) NULL,
 
     CONSTRAINT pk_ingredient_food_map
         PRIMARY KEY (ingredient_id, fdc_id),
@@ -350,6 +353,9 @@ CREATE TABLE ingredient_food_map (
 
     CONSTRAINT chk_ingredient_food_map_weight_factor
         CHECK (weight_factor > 0 AND weight_factor <= 1),
+
+    CONSTRAINT chk_ingredient_food_map_max_grams
+        CHECK (max_grams_per_serving IS NULL OR max_grams_per_serving > 0),
 
     CONSTRAINT fk_ingredient_food_map_ingredient
         FOREIGN KEY (ingredient_id)
@@ -402,7 +408,7 @@ INSERT INTO units (unit_code, unit_kind, default_grams) VALUES
 
 -- USDA SR Legacy food_portion.csv (loaded by nutrition/load_portions.py).
 -- unit_code marks the one portion that stands for a recipe unit of that food
--- (nutrition/02_assign_units.sql); UNIQUE allows only one per food and unit.
+-- (nutrition/02_assign_units.sql). UNIQUE allows only one per food and unit.
 CREATE TABLE food_portions (
     portion_id  BIGINT        NOT NULL,
     fdc_id      BIGINT        NOT NULL,
@@ -422,13 +428,20 @@ CREATE TABLE food_portions (
 ) ENGINE=InnoDB;
 
 -- View: grams of every recipe line linked to a USDA food
--- = quantity × weight of one unit × share that is eaten (weight_factor).
+-- = quantity × weight of one unit × share that is eaten (weight_factor),
+--   capped per serving for frying fat (max_grams_per_serving).
 CREATE VIEW recipe_line_grams AS
 SELECT ri.recipe_id, ri.recipe_ingredient_id, fm.fdc_id,
-       ri.quantity
-         * COALESCE(fp.gram_weight / fp.amount, u.default_grams)
-         * fm.weight_factor AS grams
+       LEAST(
+           ri.quantity
+             * COALESCE(fp.gram_weight / fp.amount, u.default_grams)
+             * fm.weight_factor,
+           -- at most max_grams_per_serving per serving (frying fat),
+           -- no limit when it is NULL or servings are unknown
+           COALESCE(fm.max_grams_per_serving * NULLIF(r.base_servings, 0), 1e9)
+       ) AS grams
 FROM recipe_ingredients ri
+JOIN recipes r              ON r.recipe_id = ri.recipe_id
 JOIN ingredient_food_map fm ON fm.ingredient_id = ri.ingredient_id AND fm.is_primary
 JOIN units u                ON u.unit_code = ri.unit
 LEFT JOIN food_portions fp  ON fp.fdc_id = fm.fdc_id AND fp.unit_code = ri.unit;

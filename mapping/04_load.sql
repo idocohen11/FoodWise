@@ -4,7 +4,8 @@ START TRANSACTION;
 
 DELETE FROM ingredient_food_map;
 
-INSERT INTO ingredient_food_map (ingredient_id, fdc_id, is_primary, match_method, confidence, weight_factor)
+INSERT INTO ingredient_food_map (ingredient_id, fdc_id, is_primary, match_method, confidence, weight_factor,
+                                 max_grams_per_serving)
 SELECT i.ingredient_id,
        m.fdc_id,
        TRUE,
@@ -18,7 +19,8 @@ SELECT i.ingredient_id,
            WHEN m.match_method IN ('reversed', 'spices') THEN 0.700
            ELSE 0.600   -- cleaned_*
        END,
-       COALESCE(w.weight_factor, 1.000)
+       COALESCE(w.weight_factor, 1.000),
+       w.max_grams_per_serving
 FROM map_final m
 JOIN ingredients i              ON i.name = m.ingredient_name
 LEFT JOIN map_weight_factors w  ON w.ingredient_name = m.ingredient_name;

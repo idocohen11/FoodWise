@@ -47,30 +47,33 @@ INSERT INTO map_manual (ingredient_name, description) VALUES
 ('Wheat flour',     'Wheat flour, white, all-purpose, enriched, bleached'),
 ('White bread',     'Bread, white, commercially prepared (includes soft bread crumbs)');
 
--- Доля веса ингредиента, которая действительно съедается (по умолчанию 1).
--- Допущения: при жарке впитывается около четверти масла; кости — около 30% веса мяса на кости
--- (крылья — около 45%, грудка на кости — около 20%).
+-- Доля веса ингредиента, которая действительно съедается (по умолчанию 1),
+-- и предел съеденного на порцию (NULL — без предела).
+-- Допущения: при жарке впитывается около четверти масла, но не больше 25 г на порцию
+-- (во фритюре впитывание зависит от количества еды, а не от объёма масла в кастрюле);
+-- кости — около 30% веса мяса на кости (крылья — около 45%, грудка на кости — около 20%).
 DROP TABLE IF EXISTS map_weight_factors;
 CREATE TABLE map_weight_factors (
-    ingredient_name VARCHAR(150) PRIMARY KEY,
-    weight_factor   DECIMAL(4,3) NOT NULL,
-    reason          VARCHAR(100) NOT NULL
+    ingredient_name       VARCHAR(150) PRIMARY KEY,
+    weight_factor         DECIMAL(4,3) NOT NULL,
+    max_grams_per_serving DECIMAL(6,1) NULL,
+    reason                VARCHAR(100) NOT NULL
 );
 
-INSERT INTO map_weight_factors (ingredient_name, weight_factor, reason) VALUES
-('Oil for frying',              0.250, 'frying: about a quarter of the oil is absorbed'),
-('Butter for frying',           0.250, 'frying: about a quarter of the fat is absorbed'),
-('Ghee for frying',             0.250, 'frying: about a quarter of the fat is absorbed'),
-('Whole chicken',               0.700, 'bones about 30% of the weight'),
-('Chicken, jointed',            0.700, 'bones about 30% of the weight'),
-('Chicken, in pieces',          0.700, 'bones about 30% of the weight'),
-('Chicken on the bone',         0.700, 'bones about 30% of the weight'),
-('Chicken drumsticks',          0.700, 'bones about 30% of the weight'),
-('Chicken breasts on the bone', 0.800, 'bones about 20% of the weight'),
-('Chicken wings',               0.550, 'bones about 45% of the weight'),
-('Lamb on the bone',            0.700, 'bones about 30% of the weight'),
-('Mutton on the bone',          0.700, 'bones about 30% of the weight'),
-('Beef on the bone',            0.700, 'bones about 30% of the weight');
+INSERT INTO map_weight_factors (ingredient_name, weight_factor, max_grams_per_serving, reason) VALUES
+('Oil for frying',              0.250, 25, 'frying: about a quarter is absorbed, at most 25 g per serving'),
+('Butter for frying',           0.250, 25, 'frying: about a quarter is absorbed, at most 25 g per serving'),
+('Ghee for frying',             0.250, 25, 'frying: about a quarter is absorbed, at most 25 g per serving'),
+('Whole chicken',               0.700, NULL, 'bones about 30% of the weight'),
+('Chicken, jointed',            0.700, NULL, 'bones about 30% of the weight'),
+('Chicken, in pieces',          0.700, NULL, 'bones about 30% of the weight'),
+('Chicken on the bone',         0.700, NULL, 'bones about 30% of the weight'),
+('Chicken drumsticks',          0.700, NULL, 'bones about 30% of the weight'),
+('Chicken breasts on the bone', 0.800, NULL, 'bones about 20% of the weight'),
+('Chicken wings',               0.550, NULL, 'bones about 45% of the weight'),
+('Lamb on the bone',            0.700, NULL, 'bones about 30% of the weight'),
+('Mutton on the bone',          0.700, NULL, 'bones about 30% of the weight'),
+('Beef on the bone',            0.700, NULL, 'bones about 30% of the weight');
 
 -- Проверка опечаток: эти описания не нашлись в USDA. Должно быть пусто.
 SELECT m.ingredient_name, m.description AS not_found

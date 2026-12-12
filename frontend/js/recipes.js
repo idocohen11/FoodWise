@@ -191,7 +191,7 @@ function renderNutrition(target, nutrition, recipe) {
           <small>${total > 0 ? format(Math.round(1000 * value / total) / 10, "%") : "–"}</small></div></li>`).join("")}</ul>
       ${skipped.length ? `<p class="breakdown-note">Not counted: ${skipped.map(row =>
         `${escapeHTML(row.ingredient_name)} (${escapeHTML(NOT_COUNTED[row.status](row))})`).join(" · ")}</p>` : ""}
-      <p class="breakdown-note">Weights use USDA portions (e.g. one medium onion) and assumptions: about a quarter of frying oil is absorbed, bones are excluded from meat on the bone.</p>`;
+      <p class="breakdown-note">Weights use USDA portions (e.g. one medium onion) and assumptions: about a quarter of frying oil is absorbed (at most 25 g per serving), bones are excluded from meat on the bone.</p>`;
     target.querySelectorAll("[data-nutrient]").forEach(button => {
       button.onclick = () => {
         paint(button.dataset.nutrient);

@@ -4,13 +4,20 @@ USE foodwise;
 
 -- Grams of every recipe line that is linked to a USDA food:
 --   quantity × weight of one unit (USDA portion, or the unit's default)
---            × weight_factor (share that is eaten: frying oil, bones).
+--            × weight_factor (share that is eaten: frying oil, bones),
+--   at most max_grams_per_serving × servings (absorbed frying fat).
 CREATE OR REPLACE VIEW recipe_line_grams AS
 SELECT ri.recipe_id, ri.recipe_ingredient_id, fm.fdc_id,
-       ri.quantity
-         * COALESCE(fp.gram_weight / fp.amount, u.default_grams)
-         * fm.weight_factor AS grams
+       LEAST(
+           ri.quantity
+             * COALESCE(fp.gram_weight / fp.amount, u.default_grams)
+             * fm.weight_factor,
+           -- at most max_grams_per_serving per serving (frying fat),
+           -- no limit when it is NULL or servings are unknown
+           COALESCE(fm.max_grams_per_serving * NULLIF(r.base_servings, 0), 1e9)
+       ) AS grams
 FROM recipe_ingredients ri
+JOIN recipes r              ON r.recipe_id = ri.recipe_id
 JOIN ingredient_food_map fm ON fm.ingredient_id = ri.ingredient_id AND fm.is_primary
 JOIN units u                ON u.unit_code = ri.unit
 LEFT JOIN food_portions fp  ON fp.fdc_id = fm.fdc_id AND fp.unit_code = ri.unit;

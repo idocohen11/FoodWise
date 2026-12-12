@@ -103,6 +103,8 @@ INSERT INTO map_synonyms (name, usda_name) VALUES
 ('minced pork',         'Pork, ground, 84% lean / 16% fat, raw'),
 ('chicken thigh',       'Chicken, broilers or fryers, thigh, meat and skin, raw'),
 ('egg whites',          'Egg, white, raw, fresh'),
+('pickled herring',     'Fish, herring, Atlantic, pickled'),
+('lettuce',             'Lettuce, green leaf, raw'),
 -- meat on the bone: the weight includes bones, see map_weight_factors in 03_manual.sql
 ('lamb on the bone',    'Lamb, ground, raw'),
 ('mutton on the bone',  'Lamb, ground, raw'),
@@ -122,7 +124,7 @@ INSERT INTO map_synonyms (name, usda_name) VALUES
 --    synonym  – from map_synonyms (looked up by the original or the cleaned name);
 --    cleaned  – without descriptive words ("Warm water" -> "water",
 --               "Oil for frying" -> "oil", "Cucumbers" -> "cucumber",
---               "Ripe tomatoes" -> "tomato").
+--               "Ripe tomatoes" -> "tomato", "Lettuce leaves" -> "lettuce leaf").
 -- =========================================================
 DROP TABLE IF EXISTS map_variants;
 CREATE TABLE map_variants (
@@ -139,7 +141,8 @@ INSERT INTO map_variants
 SELECT name, cleaned, 'cleaned'
 FROM (
     SELECT name,
-           CASE WHEN step2 REGEXP 'oes$'   THEN LEFT(step2, CHAR_LENGTH(step2) - 2)
+           CASE WHEN step2 REGEXP 'ves$'   THEN CONCAT(LEFT(step2, CHAR_LENGTH(step2) - 3), 'f')
+                WHEN step2 REGEXP 'oes$'   THEN LEFT(step2, CHAR_LENGTH(step2) - 2)
                 WHEN step2 REGEXP '[^s]s$' THEN LEFT(step2, CHAR_LENGTH(step2) - 1)
                 ELSE step2 END AS cleaned
     FROM (
