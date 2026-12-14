@@ -21,25 +21,31 @@ RECIPE_COLUMNS = """
     c.name AS country, rc.name AS category, r.prep_minutes, r.cook_minutes,
     COALESCE(r.prep_minutes, 0) + COALESCE(r.cook_minutes, 0) AS total_minutes,
     r.calories_per_serving, r.protein_g_per_serving,
-    r.fat_g_per_serving, r.carbs_g_per_serving
+    r.fat_g_per_serving, r.carbs_g_per_serving,
+    n.kcal, n.protein_g, n.fat_g, n.carbs_g, n.nutrition_source
 """
+# recipe_nutrition (a view) picks USDA values or the recipe's own figures per recipe.
 RECIPE_JOINS = """
     FROM recipes r
     LEFT JOIN countries c ON c.country_code = r.country_code
     LEFT JOIN recipe_categories rc ON rc.category_id = r.category_id
+    LEFT JOIN recipe_nutrition n ON n.recipe_id = r.recipe_id
 """
 
-# Day 5 query 3: optional SQL filters and original nutrition/time ordering.
+# Day 5 query 3: optional SQL filters; nutrition per serving from recipe_nutrition
+# (USDA calculation, or the recipe's figures where the calculation is not reliable).
 RECIPE_SEARCH = "SELECT " + RECIPE_COLUMNS + RECIPE_JOINS + """
 WHERE (%(name)s IS NULL OR r.name LIKE %(name)s ESCAPE '!')
   AND (%(country)s IS NULL OR r.country_code = %(country)s OR c.name = %(country)s)
   AND (%(category)s IS NULL OR rc.name = %(category)s)
   AND (%(max_minutes)s IS NULL OR
        COALESCE(r.prep_minutes, 0) + COALESCE(r.cook_minutes, 0) <= %(max_minutes)s)
-  AND (%(max_calories)s IS NULL OR r.calories_per_serving <= %(max_calories)s)
-  AND (%(min_protein)s IS NULL OR r.protein_g_per_serving >= %(min_protein)s)
-ORDER BY r.protein_g_per_serving DESC, total_minutes ASC,
-         r.calories_per_serving ASC, r.recipe_id ASC
+  AND (%(max_calories)s IS NULL OR n.kcal <= %(max_calories)s)
+  AND (%(min_protein)s IS NULL OR n.protein_g >= %(min_protein)s)
+  AND (%(max_fat)s IS NULL OR n.fat_g <= %(max_fat)s)
+  AND (%(max_carbs)s IS NULL OR n.carbs_g <= %(max_carbs)s)
+ORDER BY n.protein_g IS NULL, n.protein_g DESC, total_minutes ASC,
+         n.kcal ASC, r.recipe_id ASC
 LIMIT %(limit)s OFFSET %(offset)s
 """
 RECIPE_DETAILS = "SELECT " + RECIPE_COLUMNS + RECIPE_JOINS + " WHERE r.recipe_id = %s"
@@ -146,9 +152,14 @@ ORDER BY protein_g DESC, r.recipe_id
 LIMIT %s
 """
 
+UNIT_EXISTS = "SELECT 1 FROM units WHERE unit_code = %s"
+UNITS_LIST = "SELECT unit_code, unit_kind, default_grams FROM units ORDER BY unit_kind, unit_code"
 PANTRY_LIST = """
-SELECT p.ingredient_id, i.name AS ingredient_name, p.quantity, p.unit, p.updated_at
+SELECT p.ingredient_id, i.name AS ingredient_name, p.quantity, p.unit, p.updated_at,
+       f.description AS usda_food
 FROM pantry p JOIN ingredients i ON i.ingredient_id = p.ingredient_id
+LEFT JOIN ingredient_food_map fm ON fm.ingredient_id = p.ingredient_id AND fm.is_primary
+LEFT JOIN food_items f ON f.fdc_id = fm.fdc_id
 WHERE p.user_id = %s ORDER BY i.name, i.ingredient_id
 LIMIT %s OFFSET %s
 """
@@ -159,35 +170,97 @@ ON DUPLICATE KEY UPDATE quantity = %s, unit = %s, updated_at = CURRENT_TIMESTAMP
 """
 PANTRY_DELETE = "DELETE FROM pantry WHERE user_id = %s AND ingredient_id = %s"
 
-# Day 5 query 1: distinct ingredient presence, not quantities/unit conversion.
-PANTRY_MATCH = """
+# Pantry matching works on FOODS, not ingredient records: a recipe line and a pantry
+# item are the same food when they share the primary USDA food (Onions, Red onion and
+# Large onions are all "Onions, raw"); ingredients without a USDA food match only themselves.
+# food_key = the USDA fdc_id, or minus the ingredient_id (never clashes: both are positive).
+# Grams use the same units and USDA portions as the nutrition calculation (no weight_factor:
+# here we count what is bought, bones included).
+FOOD_NEEDS_CTE = """
+food_needs AS (
+    SELECT ri.recipe_id,
+           COALESCE(fm.fdc_id, -ri.ingredient_id) AS food_key,
+           GROUP_CONCAT(DISTINCT i.name ORDER BY i.name SEPARATOR ', ') AS ingredient_name,
+           COUNT(*) AS line_count,
+           MAX(ri.quantity) AS quantity, MAX(ri.unit) AS unit,
+           SUM(ri.quantity * COALESCE(fp.gram_weight / fp.amount, u.default_grams)) AS needed_grams,
+           SUM(ri.quantity IS NULL
+               OR COALESCE(fp.gram_weight / fp.amount, u.default_grams) IS NULL) AS lines_without_weight,
+           MIN(COALESCE(u.unit_kind = 'negligible', FALSE)) AS is_basic
+    FROM recipe_ingredients ri
+    JOIN ingredients i               ON i.ingredient_id = ri.ingredient_id
+    LEFT JOIN ingredient_food_map fm ON fm.ingredient_id = ri.ingredient_id AND fm.is_primary
+    LEFT JOIN units u                ON u.unit_code = ri.unit
+    LEFT JOIN food_portions fp       ON fp.fdc_id = fm.fdc_id AND fp.unit_code = ri.unit
+    GROUP BY ri.recipe_id, food_key
+)"""
+PANTRY_STOCK_CTE = """
+pantry_stock AS (
+    SELECT COALESCE(fm.fdc_id, -p.ingredient_id) AS food_key,
+           GROUP_CONCAT(DISTINCT i.name ORDER BY i.name SEPARATOR ', ') AS pantry_name,
+           SUM(p.quantity * COALESCE(fp.gram_weight / fp.amount, u.default_grams)) AS have_grams,
+           SUM(p.quantity IS NULL
+               OR COALESCE(fp.gram_weight / fp.amount, u.default_grams) IS NULL) AS items_without_amount
+    FROM pantry p
+    JOIN ingredients i               ON i.ingredient_id = p.ingredient_id
+    LEFT JOIN ingredient_food_map fm ON fm.ingredient_id = p.ingredient_id AND fm.is_primary
+    LEFT JOIN units u                ON u.unit_code = p.unit
+    LEFT JOIN food_portions fp       ON fp.fdc_id = fm.fdc_id AND fp.unit_code = p.unit
+    WHERE p.user_id = %s
+    GROUP BY food_key
+)"""
+# Status of one needed food: missing, short (known amounts, not enough), or covered
+# (enough, or an amount that cannot be compared — then presence is what counts).
+FOOD_STATUS = """
+    CASE
+        WHEN s.food_key IS NULL THEN 'missing'
+        WHEN n.lines_without_weight = 0 AND s.items_without_amount = 0
+             AND s.have_grams < n.needed_grams THEN 'short'
+        ELSE 'covered'
+    END"""
+
+# Day 5 query 1, by food: salt, pepper and other "to taste" / pinch lines do not count.
+PANTRY_MATCH = "WITH " + FOOD_NEEDS_CTE + "," + PANTRY_STOCK_CTE + """
 SELECT r.recipe_id, r.name AS recipe_name,
-       COUNT(DISTINCT ri.ingredient_id) AS total_ingredients,
-       COUNT(DISTINCT p.ingredient_id) AS ingredients_in_pantry,
-       COUNT(DISTINCT ri.ingredient_id) - COUNT(DISTINCT p.ingredient_id)
-           AS missing_ingredients,
-       ROUND(100.0 * COUNT(DISTINCT p.ingredient_id)
-           / NULLIF(COUNT(DISTINCT ri.ingredient_id), 0), 1) AS pantry_match_percent
+       COUNT(*) AS total_ingredients,
+       CAST(SUM(st.status = 'covered') AS SIGNED) AS ingredients_in_pantry,
+       CAST(SUM(st.status <> 'covered') AS SIGNED) AS missing_ingredients,
+       CAST(SUM(st.status = 'short') AS SIGNED) AS short_ingredients,
+       ROUND(100.0 * SUM(st.status = 'covered') / COUNT(*), 1) AS pantry_match_percent
 FROM recipes r
-JOIN recipe_ingredients ri ON ri.recipe_id = r.recipe_id
-LEFT JOIN pantry p ON p.ingredient_id = ri.ingredient_id AND p.user_id = %s
+JOIN (
+    SELECT n.recipe_id, """ + FOOD_STATUS + """ AS status
+    FROM food_needs n
+    LEFT JOIN pantry_stock s ON s.food_key = n.food_key
+    WHERE NOT n.is_basic
+) st ON st.recipe_id = r.recipe_id
 GROUP BY r.recipe_id, r.name
-HAVING COUNT(DISTINCT ri.ingredient_id) > 0
 ORDER BY pantry_match_percent DESC, missing_ingredients ASC,
          total_ingredients ASC, r.name, r.recipe_id
 LIMIT %s OFFSET %s
 """
 
-# Day 5 query 2: anti-join, with an unambiguous recipe ID instead of name.
-MISSING_INGREDIENTS = """
-SELECT r.recipe_id, r.name AS recipe_name, i.ingredient_id,
-       i.name AS missing_ingredient, ri.quantity, ri.unit, ri.note
-FROM recipes r
-JOIN recipe_ingredients ri ON ri.recipe_id = r.recipe_id
-JOIN ingredients i ON i.ingredient_id = ri.ingredient_id
-LEFT JOIN pantry p ON p.ingredient_id = i.ingredient_id AND p.user_id = %s
-WHERE r.recipe_id = %s AND p.ingredient_id IS NULL
-ORDER BY ri.line_no, ri.recipe_ingredient_id
+# Day 5 query 2 as a shopping list: foods the pantry lacks or has too little of,
+# with how much to buy (grams when both amounts are known).
+MISSING_INGREDIENTS = "WITH " + FOOD_NEEDS_CTE + "," + PANTRY_STOCK_CTE + """
+SELECT n.recipe_id, n.food_key, n.ingredient_name AS missing_ingredient,
+       IF(n.line_count = 1, n.quantity, NULL) AS quantity,
+       IF(n.line_count = 1, n.unit, NULL) AS unit,
+       """ + FOOD_STATUS + """ AS status,
+       ROUND(n.needed_grams) AS needed_grams,
+       ROUND(s.have_grams) AS have_grams,
+       CASE WHEN n.lines_without_weight = 0
+            THEN ROUND(n.needed_grams - COALESCE(s.have_grams, 0)) END AS to_buy_grams,
+       -- the same amount in the recipe's own unit (e.g. 4 pieces), when the food has one line
+       CASE WHEN n.line_count = 1 AND n.lines_without_weight = 0 AND n.needed_grams > 0
+            THEN ROUND(n.quantity * (n.needed_grams - COALESCE(s.have_grams, 0)) / n.needed_grams, 2)
+       END AS to_buy_quantity
+FROM food_needs n
+LEFT JOIN pantry_stock s ON s.food_key = n.food_key
+WHERE n.recipe_id = %s
+  AND NOT n.is_basic
+  AND """ + FOOD_STATUS + """ <> 'covered'
+ORDER BY status, missing_ingredient
 """
 
 FAVORITES_LIST = "SELECT " + RECIPE_COLUMNS + ", f.created_at " + RECIPE_JOINS + """

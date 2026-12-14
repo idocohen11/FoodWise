@@ -23,7 +23,7 @@ def pagination(default=30):
 
 def search_filters():
     query_params({"name", "country", "category", "max_minutes", "max_calories",
-                  "min_protein", "limit", "offset"})
+                  "min_protein", "max_fat", "max_carbs", "limit", "offset"})
     filters = {}
     for key, max_length in (("name", 200), ("country", 100), ("category", 100)):
         value = request.args.get(key)
@@ -35,7 +35,7 @@ def search_filters():
     if filters["name"] is not None:
         value = filters["name"].replace("!", "!!").replace("%", "!%").replace("_", "!_")
         filters["name"] = f"%{value}%"
-    for key in ("max_minutes", "max_calories", "min_protein"):
+    for key in ("max_minutes", "max_calories", "min_protein", "max_fat", "max_carbs"):
         value = request.args.get(key)
         filters[key] = number(value, key) if value is not None else None
     filters["limit"], filters["offset"] = pagination()
@@ -56,7 +56,7 @@ def pantry_body():
         quantity = number(quantity, "quantity", maximum=Decimal("9999999.999"), places=3)
     unit = body.get("unit")
     if unit is not None:
-        if not isinstance(unit, str) or not unit.strip() or len(unit.strip()) > 50:
-            raise APIError("unit must contain 1 to 50 characters, or be null.")
+        if not isinstance(unit, str) or not unit.strip() or len(unit.strip()) > 20:
+            raise APIError("unit must be a unit code (see /api/units), or null.")
         unit = unit.strip()
     return ingredient_id, quantity, unit

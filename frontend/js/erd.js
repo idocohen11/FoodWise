@@ -6,9 +6,13 @@ const positions = {
   users: [20, 220], favorites: [280, 220], recipe_ingredients: [540, 220], ingredients: [800, 220],
   pantry: [20, 420], ingredient_food_map: [800, 420],
   food_categories: [20, 620], food_items: [280, 620], food_nutrients: [540, 620], nutrients: [800, 620],
-  recipe_line_grams: [280, 420], units: [20, 820], food_portions: [280, 820],
+  recipe_line_grams: [280, 420], recipe_nutrition: [540, 420], units: [20, 820], food_portions: [280, 820],
 };
 const W = 230, H = 156;
+const VIEW_NOTES = {
+  recipe_line_grams: "View: a stored SELECT over recipe_ingredients, ingredient_food_map, units and food_portions. It has no keys of its own.",
+  recipe_nutrition: "View: nutrition per serving. USDA totals from recipe_line_grams when at least 80% of lines are counted and within 2x of the recipe's calories, otherwise the recipe's own figures. It has no keys of its own.",
+};
 
 function curve(source, target) {
   const [sx, sy] = positions[source.split(".")[0]];
@@ -54,7 +58,7 @@ export function renderERD(target, schema, query, activeStep) {
       const table = schema.tables.find(t => t.name === node.dataset.table);
       const edges = schema.relationships.filter(edge => edge.source.startsWith(`${table.name}.`) || edge.target.startsWith(`${table.name}.`));
       target.querySelector(".erd-inspector").innerHTML = `<strong>${escapeHTML(table.name)}</strong><p>${table.kind === "view"
-        ? "View: a stored SELECT over recipe_ingredients, ingredient_food_map, units and food_portions. It has no keys of its own."
+        ? escapeHTML(VIEW_NOTES[table.name] || "View: a stored SELECT. It has no keys of its own.")
         : `Primary key: ${escapeHTML(table.primary_key.join(" + "))}`}</p>
         <ul>${edges.map(edge => `<li>${escapeHTML(edge.source)} → ${escapeHTML(edge.target)}</li>`).join("")}</ul>`;
     };

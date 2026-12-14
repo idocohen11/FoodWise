@@ -132,6 +132,10 @@
   .recipe-metrics span { display: inline-flex; align-items: center; gap: 4px; }
   .recipe-metrics .icon { width: 15px; height: 15px; }
   .recipe-metrics strong { color: #42573e; font-weight: 600; }
+  .card-source { font-size: .66rem; color: var(--muted); margin: 6px 0 0; letter-spacing: .02em; }
+  .source-note { font-size: .76rem; color: #6b5a2a; background: #fbf5e3; border-radius: 9px; padding: 9px 12px; margin: 12px 0 0; }
+  .shopping-list li > div { display: flex; flex-direction: column; gap: 2px; }
+  .shopping-list small { color: var(--muted); font-size: .7rem; }
   .card-bottom { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 17px; display: flex; align-items: center; justify-content: space-between; min-height: 45px; }
   .match-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
   .match-score { font-size: 3.3rem; font-weight: 650; line-height: 1; color: #416b3d; letter-spacing: -.06em; white-space: nowrap; }
@@ -148,7 +152,7 @@
   .compact { background: #fffffff5; border-color: #dce4d2; padding: 24px 27px; box-shadow: 0 12px 30px #5e744310; }
   .compact h2 { font-size: 1.65rem; }
   .filter-panel { padding: 25px 28px 20px; border: 1px solid var(--line); border-radius: var(--radius); background: white; margin-bottom: 36px; }
-  .filter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .filter-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
   .filter-actions { display: flex; gap: 12px; align-items: center; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
   .filter-actions > span { color: var(--muted); font-size: .76rem; margin-right: auto; }
   .results-heading h2 { font-size: 1.23rem; }

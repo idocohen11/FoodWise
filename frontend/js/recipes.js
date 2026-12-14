@@ -10,6 +10,8 @@ const filterFields = [
   ["max_minutes", "Maximum time · min", "number", "Any time"],
   ["max_calories", "Maximum calories · kcal", "number", "Any calories"],
   ["min_protein", "Minimum protein · g", "number", "Any protein"],
+  ["max_fat", "Maximum fat · g", "number", "Any fat"],
+  ["max_carbs", "Maximum carbs · g", "number", "Any carbs"],
 ];
 function pageOffset(params) {
   const offset = Number(params.get("offset") || 0);
@@ -22,7 +24,7 @@ export async function renderRecipes(root, { signal, params }) {
       <div class="filter-grid">${filterFields.map(([name, label, type, placeholder]) =>
         `<label>${label}<input name="${name}" type="${type}" ${type === "number" ? 'min="0" max="99999999.99" step="any"' : `maxlength="${name === "name" ? 200 : 100}"`}
         placeholder="${placeholder}" value="${escapeHTML(params.get(name) || "")}"></label>`).join("")}</div>
-      <div class="filter-actions"><span>Nutrition values are per serving.</span><button class="button quiet" type="button" id="clear-filters">Clear filters</button><button class="button" type="submit">${icon("search")} Search recipes</button></div>
+      <div class="filter-actions"><span>Per serving. Calculated from USDA when the calculation covers at least 80% of the ingredients and is within 2× of the recipe's own calories; otherwise the recipe's figures.</span><button class="button quiet" type="button" id="clear-filters">Clear filters</button><button class="button" type="submit">${icon("search")} Search recipes</button></div>
     </form><div id="search-results" aria-live="polite"></div><div id="search-pagination"></div>`;
   root.querySelector("#recipe-search").addEventListener("submit", event => {
     event.preventDefault();
@@ -57,7 +59,7 @@ export async function renderRecipes(root, { signal, params }) {
 
 export async function renderRecommendations(root, { signal, params }) {
   root.innerHTML = heading("A LITTLE LESS WASTE, A LOT MORE POSSIBILITY", "What can I cook?", "Good things are already in your kitchen. Here's where to start.", link("#/pantry", "View my pantry", "secondary"))
-    + `<div class="info-strip">${icon("leaf")} <p><strong>Made for your pantry.</strong> Recipes are ranked by the ingredients you already have. Matches check ingredient presence, not quantities.</p></div>
+    + `<div class="info-strip">${icon("leaf")} <p><strong>Made for your pantry.</strong> Recipes are ranked by the ingredients you already have. Ingredients match through their USDA food (red onion counts as onion). Salt, pepper and other "to taste" items are not counted. When both amounts are known, quantities are compared too.</p></div>
        <div id="match-results" aria-live="polite"></div><div id="match-pagination"></div>`;
   const load = async () => {
     const target = root.querySelector("#match-results");
@@ -87,8 +89,8 @@ export async function renderDetails(root, { signal, recipeId }) {
       <h1>${escapeHTML(data.recipe_name)}</h1>${data.native_name && data.native_name !== data.recipe_name ? `<p class="native-name">${escapeHTML(data.native_name)}</p>` : ""}
       <p class="lede">${escapeHTML(data.summary || "")}</p></div><div id="favorite-control" class="favorite-control" aria-live="polite"></div></header>
       <div class="detail-stats">
-        ${[["Prep time", data.prep_minutes, " min"], ["Cook time", data.cook_minutes, " min"], ["Calories", data.calories_per_serving, " kcal"], ["Protein", data.protein_g_per_serving, " g"], ["Fat", data.fat_g_per_serving, " g"], ["Carbs", data.carbs_g_per_serving, " g"]].map(([label, value, unit]) => `<div><span>${label}</span><strong>${format(value, unit)}</strong></div>`).join("")}
-      </div><p class="nutrition-note">Nutrition per serving${data.base_servings ? ` · Recipe makes ${format(data.base_servings)} servings` : ""}</p>
+        ${[["Prep time", data.prep_minutes, " min"], ["Cook time", data.cook_minutes, " min"], ["Calories", data.kcal, " kcal"], ["Protein", data.protein_g, " g"], ["Fat", data.fat_g, " g"], ["Carbs", data.carbs_g, " g"]].map(([label, value, unit]) => `<div><span>${label}</span><strong>${format(value, unit)}</strong></div>`).join("")}
+      </div><p class="nutrition-note">Nutrition per serving · ${sourceLabel(data.nutrition_source)}${data.base_servings ? ` · Recipe makes ${format(data.base_servings)} servings` : ""}</p>
       <section id="nutrition-section" class="surface nutrition-panel" aria-live="polite"></section>
       <div class="detail-grid"><aside><section class="surface ingredient-panel"><div class="section-heading"><h2>Ingredients</h2><span class="badge neutral">${data.ingredients.length} lines</span></div>
         ${data.ingredients.length ? `<ul class="ingredient-list">${data.ingredients.map(row => `<li><div><strong>${escapeHTML(row.ingredient_name)}</strong>${row.note ? `<small>${escapeHTML(row.note)}</small>` : ""}</div><span>${escapeHTML(quantity(row))}</span></li>`).join("")}</ul>` : `<p class="muted">No ingredients have been listed for this recipe.</p>`}
@@ -103,9 +105,9 @@ export async function renderDetails(root, { signal, recipeId }) {
         const response = await api.request(`/recipes/${recipeId}/missing-ingredients`, { signal });
         const rows = api.expectRows(response, "missing_ingredients");
         if (signal.aborted) return;
-        target.innerHTML = `<h2>Missing from your pantry</h2>${rows.length
-          ? `<p class="muted">A short shopping list for this recipe.</p><ul class="ingredient-list">${rows.map(row => `<li><strong>${escapeHTML(row.missing_ingredient)}</strong><span>${escapeHTML(quantity(row))}</span></li>`).join("")}${link("#/pantry", "Update my pantry", "secondary")}`
-          : `<div class="all-ready">${icon("check")}<p><strong>You already have everything you need.</strong><span>Based on the ingredients in your pantry.</span></p></div>`}`;
+        target.innerHTML = `<h2>What to buy</h2>${rows.length
+          ? `<p class="muted">A shopping list for this recipe, compared with your pantry. Salt, pepper and "to taste" items are left out.</p><ul class="ingredient-list shopping-list">${rows.map(row => `<li><div><strong>${escapeHTML(row.missing_ingredient)}</strong><small>${escapeHTML(shoppingNote(row))}</small></div><span>${escapeHTML(toBuy(row))}</span></li>`).join("")}</ul>${link("#/pantry", "Update my pantry", "secondary")}`
+          : `<div class="all-ready">${icon("check")}<p><strong>You already have everything you need.</strong><span>Based on the foods and amounts in your pantry.</span></p></div>`}`;
       } catch (error) { if (!signal.aborted) failure(target, error, loadMissing); }
     };
     const loadFavorite = async () => {
@@ -141,6 +143,25 @@ export async function renderDetails(root, { signal, recipeId }) {
   } catch (error) { if (!signal.aborted) failure(root, error, () => renderDetails(root, { signal, recipeId })); }
 }
 
+export const sourceLabel = source => source === "usda" ? "calculated from USDA" : "recipe's own figures";
+const grams = value => value == null ? "" : `${format(value)} g`;
+/** "Not in pantry" or "You have 100 g of 400 g". */
+function shoppingNote(row) {
+  if (row.status === "missing") return "Not in your pantry";
+  return `Not enough: you have ${grams(row.have_grams)} of ${grams(row.needed_grams)}`;
+}
+const COUNT_UNITS = new Set(["piece", "clove", "slice", "sprig"]);
+/** How much to buy, in the recipe's unit when possible ("4 piece", "360 ml"), else grams or the recipe amount. */
+function toBuy(row) {
+  if (row.to_buy_quantity != null && row.to_buy_quantity > 0 && row.unit) {
+    const q = row.to_buy_quantity;
+    const amount = COUNT_UNITS.has(row.unit) ? Math.ceil(q) : q >= 10 ? Math.round(q) : Math.round(q * 10) / 10;
+    return `${format(amount)} ${row.unit}`;
+  }
+  if (row.to_buy_grams != null && row.to_buy_grams > 0) return grams(row.to_buy_grams);
+  return quantity(row);
+}
+
 const NUTRIENTS = [
   { key: "kcal", label: "Calories", unit: " kcal", recipe: "calories_per_serving" },
   { key: "protein_g", label: "Protein", unit: " g", recipe: "protein_g_per_serving" },
@@ -152,6 +173,14 @@ const NOT_COUNTED = {
   no_weight: row => `no weight known for “${row.unit || "unit"}”`,
   negligible: row => row.unit === "pinch" ? "a pinch" : "to taste",
 };
+
+/** Why the USDA calculation was not used (same rule as the recipe_nutrition view). */
+function whyRecipe(nutrition, recipe) {
+  if (nutrition.lines_total > 0 && nutrition.lines_counted < 0.8 * nutrition.lines_total) return "fewer than 80% of the ingredients could be counted";
+  const usda = nutrition.per_serving.kcal, own = recipe.calories_per_serving;
+  if (usda > 0 && own > 0 && (usda > 2 * own || usda < own / 2)) return "the calculation differs from the recipe by more than 2×";
+  return "the calculation is not complete";
+}
 
 /** "25 g per serving (100 g in recipe)"; only the recipe amount when servings are unknown. */
 function gramsLabel(grams, servings) {
@@ -179,6 +208,7 @@ function renderNutrition(target, nutrition, recipe) {
       <div class="section-heading"><h2>Where the nutrition comes from</h2>
         <span class="badge neutral">${nutrition.lines_counted} of ${nutrition.lines_total} ingredients counted</span></div>
       <p class="muted nutrition-lede">All values are per serving${nutrition.base_servings > 0 ? ` (the recipe makes ${format(nutrition.base_servings)})` : ""}, from USDA FoodData Central values for each ingredient. The recipe's own figures are shown for comparison.</p>
+      ${recipe.nutrition_source === "recipe" ? `<p class="source-note">Search and the figures above use the recipe's own values: ${escapeHTML(whyRecipe(nutrition, recipe))}.</p>` : ""}
       <div class="nutrient-tabs" role="group" aria-label="Choose a nutrient">${NUTRIENTS.map(item => `
         <button type="button" class="nutrient-tab" data-nutrient="${item.key}" aria-pressed="${item.key === selected}">
           <span>${item.label}</span><strong>${format(nutrition.per_serving[item.key], item.unit)}</strong>

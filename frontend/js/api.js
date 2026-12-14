@@ -52,7 +52,10 @@ const checks = {
   favorites: named,
   pantry: row => row && id(row.ingredient_id) && typeof row.ingredient_name === "string" && numeric(row.quantity),
   ingredients: row => row && id(row.ingredient_id) && typeof row.ingredient_name === "string",
-  missing_ingredients: row => row && id(row.ingredient_id) && typeof row.missing_ingredient === "string",
+  missing_ingredients: row => row && Number.isSafeInteger(row.food_key) && row.food_key !== 0
+    && typeof row.missing_ingredient === "string" && ["missing", "short"].includes(row.status)
+    && ["needed_grams", "have_grams", "to_buy_grams", "to_buy_quantity"].every(key => numeric(row[key])),
+  units: row => row && typeof row.unit_code === "string" && typeof row.unit_kind === "string",
   preferences: row => row && (row.category === null || typeof row.category === "string")
     && Number.isInteger(row.favorite_count) && row.favorite_count >= 0
     && ["avg_calories", "avg_protein_g", "avg_total_minutes"].every(key => numeric(row[key])),
@@ -115,3 +118,13 @@ export const saveFavorite = recipeId => request(`/favorites/${recipeId}`, { meth
 export const deleteFavorite = recipeId => request(`/favorites/${recipeId}`, { method: "DELETE" });
 export const savePantry = body => request("/pantry", { method: "POST", body });
 export const deletePantry = ingredientId => request(`/pantry/${ingredientId}`, { method: "DELETE" });
+
+let unitsCache;
+/** Unit codes for pantry amounts (the same units recipes use). */
+export async function units(signal) {
+  if (!unitsCache) {
+    const data = await request("/units", { signal });
+    unitsCache = expectRows(data, "units");
+  }
+  return unitsCache;
+}

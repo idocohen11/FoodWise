@@ -25,6 +25,8 @@ TABLES = [
     table("food_portions", ["portion_id"], ["fdc_id", "unit_code"], ["gram_weight"]),
     # A view: a stored SELECT with no keys of its own (grams of each linked recipe line).
     table("recipe_line_grams", [], fields=["recipe_id", "recipe_ingredient_id", "fdc_id", "grams"], kind="view"),
+    # A view: nutrition per serving, USDA or the recipe's own figures (nutrition_source).
+    table("recipe_nutrition", [], fields=["recipe_id", "kcal", "protein_g", "nutrition_source"], kind="view"),
 ]
 
 
@@ -49,6 +51,7 @@ RELATIONSHIPS = [
     edge("map_food", "ingredient_food_map.fdc_id", "food_items.fdc_id"),
     edge("portion_food", "food_portions.fdc_id", "food_items.fdc_id"),
     edge("portion_unit", "food_portions.unit_code", "units.unit_code"),
+    edge("pantry_unit", "pantry.unit", "units.unit_code"),
 ]
 
 # Actual equijoins that are NOT direct FK constraints, distinguished in the UI.
@@ -58,6 +61,11 @@ QUERY_JOINS = [
     edge("line_unit", "recipe_ingredients.unit", "units.unit_code", "query_join"),
     edge("line_grams_recipe", "recipe_line_grams.recipe_id", "recipes.recipe_id", "query_join"),
     edge("line_grams_nutrients", "food_nutrients.fdc_id", "recipe_line_grams.fdc_id", "query_join"),
+    edge("nutrition_recipe", "recipe_nutrition.recipe_id", "recipes.recipe_id", "query_join"),
+    edge("pantry_food", "pantry.ingredient_id", "ingredient_food_map.ingredient_id", "query_join"),
+    edge("pantry_portion", "pantry.unit", "food_portions.unit_code", "query_join"),
+    edge("line_food", "recipe_ingredients.ingredient_id", "ingredient_food_map.ingredient_id", "query_join"),
+    edge("line_portion", "recipe_ingredients.unit", "food_portions.unit_code", "query_join"),
 ]
 
 
@@ -69,47 +77,45 @@ def step(title, description, tables, joins=(), clauses=()):
 DEFINITIONS = {
     "pantry_match": {
         "name": "Pantry Match",
-        "description": "Rank recipes by distinct ingredient IDs already present in demo_user's pantry.",
-        "source": "backend/sql/queries.py · PANTRY_MATCH (Day 5 query 1)",
-        "concepts": ["JOIN", "LEFT JOIN", "GROUP BY", "HAVING", "COUNT(DISTINCT)", "NULLIF", "ROUND"],
-        "tables": ["recipes", "recipe_ingredients", "pantry"],
-        "relationships": ["line_recipe", "line_pantry"],
+        "description": "Rank recipes by how many of the foods they need are in demo_user's pantry, matching through the USDA food and comparing amounts in grams.",
+        "source": "backend/sql/queries.py · PANTRY_MATCH (Day 5 query 1, by food)",
+        "concepts": ["CTE", "COALESCE", "LEFT JOIN", "CASE", "GROUP BY", "SUM(condition)", "ROUND"],
+        "tables": ["recipes", "recipe_ingredients", "ingredient_food_map", "units", "food_portions", "pantry"],
+        "relationships": ["line_recipe", "line_food", "line_unit", "line_portion", "pantry_food", "pantry_unit", "pantry_portion"],
         "parameters": {},
         "user_lookup": True,
         "steps": [
-            step("Start with recipes", "The main SELECT starts with recipe records. demo_user's ID is resolved by a separate lookup.", ["recipes"], clauses=["FROM recipes"]),
-            step("Join recipe ingredients", "An inner join keeps recipes with ingredient lines. Repeated lines can reference the same ingredient ID.", ["recipes", "recipe_ingredients"], ["line_recipe"], ["JOIN recipe_ingredients"]),
-            step("Compare with the pantry", "A LEFT JOIN keeps every required ingredient, even when no row matches this user's pantry.", ["recipe_ingredients", "pantry"], ["line_pantry"], ["LEFT JOIN pantry"]),
-            step("Group by recipe", "Each recipe's joined rows become a group.", ["recipes", "recipe_ingredients", "pantry"], clauses=["GROUP BY"]),
-            step("Count distinct ingredients", "Count distinct IDs on both sides. Identical names with different IDs stay distinct. NULL pantry IDs are not counted.", ["recipe_ingredients", "pantry"], clauses=["COUNT(DISTINCT"]),
-            step("Calculate the percentage", "Divide available by required ingredients, guard division with NULLIF, and round to one decimal place.", ["recipe_ingredients", "pantry"], clauses=["ROUND(", "NULLIF("]),
-            step("Rank the results", "Highest match first, then fewer missing ingredients, fewer total ingredients, name, and recipe ID.", ["recipes"], clauses=["ORDER BY", "pantry_match_percent DESC", "LIMIT"]),
+            step("What each recipe needs", "CTE food_needs: one row per recipe and food. food_key is the primary USDA food, or minus the ingredient ID when there is none, so Onions, Red onion and Large onions become one food. Grams come from units and USDA portions.", ["recipe_ingredients", "ingredient_food_map", "units", "food_portions"], ["line_food", "line_unit", "line_portion"], ["food_needs AS", "COALESCE(fm.fdc_id, -ri.ingredient_id)", "needed_grams"]),
+            step("What the pantry holds", "CTE pantry_stock: the same food_key and grams for demo_user's pantry items.", ["pantry", "ingredient_food_map", "units", "food_portions"], ["pantry_food", "pantry_unit", "pantry_portion"], ["pantry_stock AS", "WHERE p.user_id", "have_grams"]),
+            step("Compare food by food", "LEFT JOIN keeps every needed food. CASE gives missing, short (both amounts known, not enough) or covered. Pinches and 'to taste' lines are skipped.", ["recipe_ingredients", "pantry"], clauses=["LEFT JOIN pantry_stock", "WHEN s.food_key IS NULL", "NOT n.is_basic"]),
+            step("Count per recipe", "Group by recipe and count covered and missing foods with SUM over conditions.", ["recipes"], ["line_recipe"], ["GROUP BY", "SUM(st.status = 'covered')"]),
+            step("Rank the results", "Highest match first, then fewer missing foods, fewer foods in total, name, and recipe ID.", ["recipes"], clauses=["ORDER BY", "pantry_match_percent DESC", "LIMIT"]),
             step("Inspect the real plan", "The diagram is a logical explanation. MySQL may choose a different physical order; inspect EXPLAIN ANALYZE below.", ["recipes", "recipe_ingredients", "pantry"]),
         ],
     },
     "missing_ingredients": {
-        "name": "Missing Ingredients",
-        "description": "Find recipe ingredient lines with no matching pantry record for demo_user.",
-        "source": "backend/sql/queries.py · MISSING_INGREDIENTS (Day 5 query 2)",
-        "concepts": ["JOIN", "LEFT JOIN", "Anti-join", "IS NULL"],
-        "tables": ["recipes", "recipe_ingredients", "ingredients", "pantry"],
-        "relationships": ["line_recipe", "line_ingredient", "ingredient_pantry"],
+        "name": "What to Buy",
+        "description": "List the foods a recipe needs that demo_user's pantry lacks or has too little of, with grams to buy.",
+        "source": "backend/sql/queries.py · MISSING_INGREDIENTS (Day 5 query 2, by food)",
+        "concepts": ["CTE", "LEFT JOIN", "Anti-join", "CASE", "COALESCE"],
+        "tables": ["recipe_ingredients", "ingredient_food_map", "units", "food_portions", "pantry"],
+        "relationships": ["line_food", "line_unit", "line_portion", "pantry_food", "pantry_unit", "pantry_portion"],
         "parameters": {"recipe_id": {"label": "Recipe ID (blank: best partially matched recipe)", "type": "integer", "default": None, "min": 1}},
         "user_lookup": True,
         "steps": [
-            step("Select a recipe", "Use a bound recipe ID. The default is selected from real pantry recommendations.", ["recipes"], clauses=["WHERE r.recipe_id"]),
-            step("Read ingredient lines", "Join ingredient IDs to their names, preserving quantities, units, and notes.", ["recipes", "recipe_ingredients", "ingredients"], ["line_recipe", "line_ingredient"], ["JOIN recipe_ingredients", "JOIN ingredients"]),
-            step("Compare with this pantry", "Keep recipe lines whether or not their ingredient ID is in the pantry.", ["ingredients", "pantry"], ["ingredient_pantry"], ["LEFT JOIN pantry"]),
-            step("Keep only missing lines", "The unmatched side of the LEFT JOIN is NULL. Filter on that NULL and preserve line order.", ["recipe_ingredients", "pantry"], clauses=["p.ingredient_id IS NULL", "ORDER BY"]),
+            step("Needs and stock by food", "The same two CTEs as Pantry Match: grams needed per food, grams in the pantry per food.", ["recipe_ingredients", "ingredient_food_map", "pantry"], ["line_food", "pantry_food"], ["food_needs AS", "pantry_stock AS"]),
+            step("Select a recipe", "Use a bound recipe ID. The default is selected from real pantry recommendations.", ["recipe_ingredients"], clauses=["WHERE n.recipe_id"]),
+            step("Keep missing and short foods", "LEFT JOIN to the stock; keep foods with no pantry row (missing) or too few grams (short). Pinches and 'to taste' lines are skipped.", ["recipe_ingredients", "pantry"], clauses=["LEFT JOIN pantry_stock", "<> 'covered'", "NOT n.is_basic"]),
+            step("How much to buy", "Needed grams minus pantry grams, when every amount is known.", ["recipe_ingredients", "pantry"], clauses=["to_buy_grams", "ORDER BY"]),
         ],
     },
     "smart_filter": {
         "name": "Smart Recipe Filter",
         "description": "Combine time, nutrition, country, category, and name filters inside MySQL.",
         "source": "backend/sql/queries.py · RECIPE_SEARCH (Day 5 query 3)",
-        "concepts": ["LEFT JOIN", "Parameterized filters", "COALESCE", "ORDER BY"],
-        "tables": ["recipes", "countries", "recipe_categories"],
-        "relationships": ["recipe_country", "recipe_category"],
+        "concepts": ["LEFT JOIN", "VIEW", "Parameterized filters", "COALESCE", "ORDER BY"],
+        "tables": ["recipes", "countries", "recipe_categories", "recipe_nutrition"],
+        "relationships": ["recipe_country", "recipe_category", "nutrition_recipe"],
         "parameters": {
             "name": {"label": "Recipe name", "type": "text", "default": None, "max_length": 200},
             "country": {"label": "Country name or code", "type": "text", "default": None, "max_length": 100},
@@ -117,12 +123,15 @@ DEFINITIONS = {
             "max_minutes": {"label": "Maximum total minutes", "type": "number", "default": 60, "min": 0},
             "max_calories": {"label": "Maximum calories", "type": "number", "default": 700, "min": 0},
             "min_protein": {"label": "Minimum protein (g)", "type": "number", "default": 10, "min": 0},
+            "max_fat": {"label": "Maximum fat (g)", "type": "number", "default": None, "min": 0},
+            "max_carbs": {"label": "Maximum carbs (g)", "type": "number", "default": None, "min": 0},
         },
         "steps": [
-            step("Read recipes", "Start with the existing recipe and nutrition columns.", ["recipes"], clauses=["SELECT", "FROM recipes"]),
+            step("Read recipes", "Start with the recipe columns.", ["recipes"], clauses=["SELECT", "FROM recipes"]),
             step("Attach country and category", "LEFT JOIN keeps recipes even if optional country/category metadata is absent.", ["recipes", "countries", "recipe_categories"], ["recipe_country", "recipe_category"], ["LEFT JOIN"]),
+            step("Attach nutrition per serving", "The view recipe_nutrition gives USDA values when at least 80% of the lines are counted and they are within 2x of the recipe's calories; otherwise the recipe's own figures.", ["recipes", "recipe_nutrition"], ["nutrition_recipe"], ["LEFT JOIN recipe_nutrition"]),
             step("Apply optional filters", "NULL disables a filter. Known filters use bound values; missing prep/cook time contributes zero, matching the app.", ["recipes", "countries", "recipe_categories"], clauses=["WHERE", "AND (", "COALESCE"]),
-            step("Order and limit", "Rank by protein descending, time ascending, calories ascending, then recipe ID. Return a bounded result.", ["recipes"], clauses=["ORDER BY", "LIMIT"]),
+            step("Order and limit", "Rank by protein descending, time ascending, calories ascending, then recipe ID. Return a bounded result.", ["recipes", "recipe_nutrition"], clauses=["ORDER BY", "LIMIT"]),
         ],
     },
     "top_ingredients_country": {

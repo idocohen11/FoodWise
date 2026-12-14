@@ -15,8 +15,8 @@ def test_catalog_metadata_and_exact_sql(client, connector):
     assert response.status_code == 200
     data = response.json
     assert len(data["queries"]) == 7
-    assert len(data["schema"]["tables"]) == 17
-    assert len(data["schema"]["relationships"]) == 16
+    assert len(data["schema"]["tables"]) == 18
+    assert len(data["schema"]["relationships"]) == 17
     for item in data["queries"]:
         assert item["sql"] == explorer_queries.SQL[item["key"]].strip()
         assert client.get("/api/query-explorer/" + item["key"]).json == item

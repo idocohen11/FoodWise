@@ -13,6 +13,12 @@ def list_items():
     return jsonify(pantry=pantry_service.list_items(limit, offset), limit=limit, offset=offset)
 
 
+@bp.get("/units")
+def units():
+    query_params(set())
+    return jsonify(units=pantry_service.units())
+
+
 @bp.post("/pantry")
 def save_item():
     return jsonify(pantry_service.save_item(*pantry_body()))

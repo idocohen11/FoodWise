@@ -24,7 +24,7 @@ def test_search_all_filters_are_bound(client, connector):
     response = client.get("/api/recipes", query_string={
         "name": "chef's 100%_!", "country": "ES", "category": "main",
         "max_minutes": 60, "max_calories": 700, "min_protein": 10,
-        "limit": 4, "offset": 2,
+        "max_fat": 30, "max_carbs": 80, "limit": 4, "offset": 2,
     })
     assert response.status_code == 200
     assert response.json["recipes"][0]["calories_per_serving"] == 210.5
@@ -34,7 +34,8 @@ def test_search_all_filters_are_bound(client, connector):
     assert params == {
         "name": "%chef's 100!%!_!!%", "country": "ES", "category": "main",
         "max_minutes": Decimal(60), "max_calories": Decimal(700),
-        "min_protein": Decimal(10), "limit": 4, "offset": 2,
+        "min_protein": Decimal(10), "max_fat": Decimal(30), "max_carbs": Decimal(80),
+        "limit": 4, "offset": 2,
     }
 
 
@@ -73,11 +74,11 @@ def test_user_read_endpoints(client, connector, path, key):
 
 
 def test_pantry_upsert_commits(client, connector):
-    response = client.post("/api/pantry", json={"ingredient_id": 123, "quantity": 2, "unit": "pcs"})
+    response = client.post("/api/pantry", json={"ingredient_id": 123, "quantity": 2, "unit": "piece"})
     assert response.status_code == 200
-    assert response.json == {"ingredient_id": 123, "quantity": 2, "unit": "pcs"}
+    assert response.json == {"ingredient_id": 123, "quantity": 2, "unit": "piece"}
     cursor(connector).execute.assert_called_with(
-        queries.PANTRY_UPSERT, (7, 123, Decimal(2), "pcs", Decimal(2), "pcs"))
+        queries.PANTRY_UPSERT, (7, 123, Decimal(2), "piece", Decimal(2), "piece"))
     connector.return_value.commit.assert_called_once()
 
 
@@ -86,6 +87,26 @@ def test_pantry_unknown_quantity_allowed(client, connector):
     assert response.status_code == 200
     assert response.json["quantity"] is None
     assert response.json["unit"] is None
+
+
+def test_pantry_unknown_unit_rejected(client, connector):
+    # demo user found, ingredient found, unit not in the units table
+    cursor(connector).fetchone.side_effect = [{"user_id": 7}, {"1": 1}, None]
+    response = client.post("/api/pantry", json={"ingredient_id": 123, "quantity": 2, "unit": "pcs"})
+    assert response.status_code == 400
+    assert "unit" in response.json["error"]["message"]
+    assert cursor(connector).execute.call_args.args == (queries.UNIT_EXISTS, ("pcs",))
+    assert not connector.return_value.commit.called
+
+
+def test_units_list(client, connector):
+    cursor(connector).fetchall.return_value = [
+        {"unit_code": "g", "unit_kind": "mass", "default_grams": Decimal("1.000")}]
+    response = client.get("/api/units")
+    assert response.status_code == 200
+    assert response.json == {"units": [{"unit_code": "g", "unit_kind": "mass", "default_grams": 1}]}
+    assert cursor(connector).execute.call_args.args[0] == queries.UNITS_LIST
+    assert client.get("/api/units?limit=1").status_code == 400
 
 
 def test_favorite_add_commits(client, connector):
@@ -150,7 +171,7 @@ def test_invalid_search_never_connects(client, connector, query):
     {"ingredient_id": 1, "quantity": 10000000},
     {"ingredient_id": 1, "quantity": "0.0001"},
     {"ingredient_id": 1, "unit": 3}, {"ingredient_id": 1, "unit": ""},
-    {"ingredient_id": 1, "unit": "x" * 51}, {"ingredient_id": 1, "user_id": 100},
+    {"ingredient_id": 1, "unit": "x" * 21}, {"ingredient_id": 1, "user_id": 100},
 ])
 def test_invalid_pantry_body_never_connects(client, connector, body):
     assert client.post("/api/pantry", json=body).status_code == 400

@@ -63,7 +63,8 @@ export function recipeCard(recipe, extra = "") {
     <div class="card-top"><span class="badge">${escapeHTML(recipe.category || "Uncategorized")}</span><span class="country">${escapeHTML(recipe.country || "Country not listed")}</span></div>
     <h2><a href="#/recipe/${recipe.recipe_id}">${escapeHTML(recipe.recipe_name)}</a></h2>
     <p class="card-summary">${escapeHTML(recipe.summary || "Explore the ingredients and preparation steps for this recipe.")}</p>
-    <div class="recipe-metrics"><span>${icon("clock")} ${recipe.prep_minutes == null && recipe.cook_minutes == null ? "Time not listed" : format(recipe.total_minutes, " min")}</span><span><strong>${format(recipe.calories_per_serving)}</strong> kcal</span><span><strong>${format(recipe.protein_g_per_serving, " g")}</strong> protein</span></div>
+    <div class="recipe-metrics"><span>${icon("clock")} ${recipe.prep_minutes == null && recipe.cook_minutes == null ? "Time not listed" : format(recipe.total_minutes, " min")}</span><span><strong>${format(recipe.kcal)}</strong> kcal</span><span><strong>${format(recipe.protein_g, " g")}</strong> protein</span></div>
+    <p class="card-source" title="${recipe.nutrition_source === "usda" ? "Calculated from USDA values for each ingredient" : "The recipe's own figures"}">${recipe.nutrition_source === "usda" ? "USDA calculation" : "Recipe figures"} · per serving</p>
     <div class="card-bottom"><a class="text-link" href="#/recipe/${recipe.recipe_id}">View recipe ${icon("arrow")}</a>${extra}</div>
   </article>`;
 }
@@ -79,7 +80,7 @@ export function matchCard(recipe, compact = false) {
     <p class="match-label">PANTRY MATCH</p>
     <h2><a href="#/recipe/${recipe.recipe_id}">${escapeHTML(recipe.recipe_name)}</a></h2>
     <div class="match-track" role="meter" aria-label="Pantry match" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100"><span style="width:${percent}%"></span></div>
-    <div class="match-counts"><span><strong>${recipe.ingredients_in_pantry}<small> / ${recipe.total_ingredients}</small></strong>ingredients in pantry</span><span><strong>${recipe.missing_ingredients}</strong>to pick up</span></div>
+    <div class="match-counts"><span><strong>${recipe.ingredients_in_pantry}<small> / ${recipe.total_ingredients}</small></strong>ingredients in pantry</span><span><strong>${recipe.missing_ingredients}</strong>to pick up${recipe.short_ingredients ? ` <small>(${recipe.short_ingredients} not enough)</small>` : ""}</span></div>
     <a class="text-link" href="#/recipe/${recipe.recipe_id}">Let's make this ${icon("arrow")}</a>
   </article>`;
 }

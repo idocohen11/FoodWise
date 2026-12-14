@@ -81,7 +81,7 @@ def live_client(mysql_config):
         cur.execute("DELETE FROM favorites")
         cur.execute("""
             INSERT INTO pantry (user_id, ingredient_id, quantity, unit)
-            SELECT user_id, 1, 0, 'cups' FROM users WHERE username = 'demo_user'
+            SELECT user_id, 1, 0, 'g' FROM users WHERE username = 'demo_user'
         """)
         cur.execute("""
             INSERT INTO pantry (user_id, ingredient_id, quantity, unit)
@@ -161,7 +161,7 @@ def test_mysql_erd_metadata_matches_real_schema(mysql_config):
         actual_keys = {}
         for row in cur.fetchall():
             actual_keys.setdefault(row["TABLE_NAME"], []).append(row["COLUMN_NAME"])
-        assert actual_keys == {table["name"]: table["primary_key"] for table in TABLES}
+        assert actual_keys == {table["name"]: table["primary_key"] for table in TABLES if table["kind"] != "view"}
         cur.close()
     finally:
         connection.close()
@@ -204,6 +204,8 @@ def test_mysql_details(live_client):
 def test_mysql_pantry_crud(live_client):
     assert [i["ingredient_id"] for i in live_client.get("/api/pantry").json["pantry"]] == [1]
     body = {"ingredient_id": 2, "quantity": 2.125, "unit": "pcs"}
+    assert live_client.post("/api/pantry", json=body).status_code == 400  # not a units code
+    body["unit"] = "piece"
     assert live_client.post("/api/pantry", json=body).status_code == 200
     body["quantity"] = 3
     assert live_client.post("/api/pantry", json=body).status_code == 200
@@ -238,7 +240,8 @@ def test_mysql_pantry_match_distinct_presence_and_order(live_client):
 def test_mysql_missing_ingredients(live_client):
     response = live_client.get("/api/recipes/1/missing-ingredients")
     assert response.status_code == 200
-    assert [i["ingredient_id"] for i in response.json["missing_ingredients"]] == [2]
+    rows = response.json["missing_ingredients"]
+    assert [(i["missing_ingredient"], i["status"]) for i in rows] == [("Salt", "missing")]
     assert live_client.post("/api/pantry", json={"ingredient_id": 2}).status_code == 200
     assert live_client.get("/api/recipes/1/missing-ingredients").json["missing_ingredients"] == []
     assert live_client.get("/api/recipes/999/missing-ingredients").status_code == 404
@@ -268,3 +271,35 @@ def test_mysql_analytics_averages_and_empty_results(live_client):
     for recipe_id in (1, 3, 4):
         assert live_client.delete(f"/api/favorites/{recipe_id}").status_code == 204
     assert live_client.get("/api/analytics/preferences").json["preferences"] == []
+
+
+def test_mysql_pantry_by_food_and_amount(live_client, mysql_config):
+    """Two ingredients with the same USDA food match each other; grams decide short or enough."""
+    connection = mysql.connector.connect(**mysql_config)
+    cur = connection.cursor()
+    try:
+        cur.execute("INSERT INTO recipes (recipe_id, source_slug, name, base_servings) VALUES (5, 'test-five', 'Test bake', 2)")
+        cur.execute("INSERT INTO ingredients (ingredient_id, name) VALUES (4, 'Bread flour')")
+        cur.execute("INSERT INTO food_items VALUES (2, 'Wheat flour, white', 'test', 1)")
+        cur.execute("""INSERT INTO ingredient_food_map (ingredient_id, fdc_id, is_primary, match_method, confidence)
+                       VALUES (1, 2, TRUE, 'manual', 1), (4, 2, TRUE, 'manual', 1)""")
+        cur.execute("""INSERT INTO recipe_ingredients (recipe_id, ingredient_id, line_no, quantity, unit)
+                       VALUES (5, 4, 1, 300, 'g'), (5, 2, 2, NULL, 'toTaste')""")
+        connection.commit()
+        # The pantry has 0 g of Flour, the same USDA food as Bread flour: short by 300 g.
+        rows = live_client.get("/api/recipes/5/missing-ingredients").json["missing_ingredients"]
+        assert [(r["missing_ingredient"], r["status"], r["to_buy_grams"]) for r in rows] == [("Bread flour", "short", 300)]
+        match = next(r for r in live_client.get("/api/recommendations/pantry").json["recipes"] if r["recipe_id"] == 5)
+        assert (match["total_ingredients"], match["short_ingredients"]) == (1, 1)  # salt "to taste" not counted
+        assert live_client.post("/api/pantry", json={"ingredient_id": 1, "quantity": 0.5, "unit": "kg"}).status_code == 200
+        assert live_client.get("/api/recipes/5/missing-ingredients").json["missing_ingredients"] == []
+        match = next(r for r in live_client.get("/api/recommendations/pantry").json["recipes"] if r["recipe_id"] == 5)
+        assert match["pantry_match_percent"] == 100
+    finally:
+        cur.execute("DELETE FROM recipe_ingredients WHERE recipe_id = 5")
+        cur.execute("DELETE FROM recipes WHERE recipe_id = 5")
+        cur.execute("DELETE FROM ingredient_food_map WHERE fdc_id = 2")
+        cur.execute("DELETE FROM ingredients WHERE ingredient_id = 4")
+        cur.execute("DELETE FROM food_items WHERE fdc_id = 2")
+        connection.commit()
+        connection.close()
